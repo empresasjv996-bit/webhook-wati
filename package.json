@@ -12,6 +12,7 @@
     "capturar": "node capturar-api.js",
     "mapear": "node mapear-tela.js",
     "estado": "node estado-spyhub.js",
+    "wati:conta": "node verificar-conta-wati.js",
     "test:e2e": "node test-listas-variaveis-e2e.js && node test-reabertura-template-e2e.js && node test-painel-filas-e2e.js && node test-imagem-presenca-e2e.js",
     "postinstall": "prisma skills sync || exit 0"
   },

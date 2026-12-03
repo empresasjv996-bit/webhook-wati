@@ -42,6 +42,7 @@ node --check index.js     # sintaxe, antes de qualquer commit
 node --check db.js
 node --check app.js
 npm run estado            # estado das cotas do SpyHub
+npm run wati:conta        # confere a conta da Wati (token/tenant) antes de trocar
 ```
 
 Instância local usada pelo operador: porta **3100**. Antes de mexer, confira com

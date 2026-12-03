@@ -32,6 +32,21 @@
 > Se a conta nova estiver em outro servidor (a Wati usa endpoints diferentes por
 > região/plano), o `WATI_HOST` muda também — é por isso que ele é configurável.
 
+### Conferir a conta antes de aplicar
+
+```powershell
+npm run wati:conta -- --token=COLE_O_TOKEN --endpoint=https://live-mt-server.wati.io/5511999999999 --numero=5511999999999
+```
+
+O script (`verificar-conta-wati.js`) faz as mesmas chamadas do painel e mostra:
+conexão OK/401/404, quantos templates e broadcasts a conta tem, avisos de
+tenant x número e o bloco `WATI_HOST/WATI_TENANT/WATI_NUMERO` pronto para colar
+no Render. O token aparece mascarado (começo/fim/tamanho) e nunca é gravado.
+
+Também aceita `--json` (para colar em outro chat) e, sem argumentos, lê
+`WATI_TOKEN`/`WATI_NUMERO`/`WATI_TENANT`/`WATI_HOST` do `.env` ou do ambiente.
+
+
 ---
 
 ## 3. Trocar no Render
