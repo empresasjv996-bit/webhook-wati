@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>QGC TEAM by JV - Atendimento</title>
     <link rel="stylesheet" href="colaborador.css">
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -39,8 +39,10 @@
             
             <aside class="sidebar">
                 <div class="filters">
-                    <button class="active" data-filtro="aguardando" title="Leads que ainda não responderam">Aguardando <span class="contador" id="contador-aguardando">0</span></button>
-                    <button data-filtro="ativa" title="Conversas em que o cliente já respondeu">Conversa ativa <span class="contador" id="contador-ativa">0</span></button>
+                    <!-- Só entra na lista a conversa em que o cliente já respondeu.
+                         Leads de campanha que ainda não responderam ficam fora
+                         deste painel (aparecem na tela Conversas do admin). -->
+                    <button class="active" data-filtro="ativa" title="Conversas em que o cliente já respondeu">Conversas ativas <span class="contador" id="contador-ativa">0</span></button>
                 </div>
                 
                 <div class="search-box">

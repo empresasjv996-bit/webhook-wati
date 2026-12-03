@@ -9,7 +9,7 @@
 
     let clienteAtivo = null;
     let clientesCache = [];
-    let filtroAtual = 'aguardando';
+    let filtroAtual = 'ativa';
     let buscaAtual = '';
     let timerBusca = null;
     let sequenciaLista = 0;
@@ -171,19 +171,21 @@
     function parametrosDaLista() {
         const parametros = new URLSearchParams();
         parametros.set('limite', '200');
-        // As duas filas do painel (Aguardando / Conversa ativa) olham só os
-        // atendimentos abertos: a divisão usa o campo `respondido` do contato.
+        // Só atendimentos abertos...
         parametros.set('status', 'ativos');
+        // ...e só os que o cliente já respondeu: o painel do colaborador não
+        // mostra mais a fila "Aguardando". O filtro vai para o servidor para o
+        // limite de 200 não cortar conversas ativas por causa dos leads mudos.
+        parametros.set('respondido', '1');
         if (buscaAtual) parametros.set('busca', buscaAtual);
         return parametros;
     }
 
-    /* ---------- Filas do painel ----------
-       Aguardando   = o cliente ainda não respondeu nada
-       Conversa ativa = o cliente já respondeu (a conversa está viva) */
+    /* ---------- Fila do painel ----------
+       O colaborador só atende conversa viva: o cliente precisa ter respondido.
+       Lead de campanha que ainda não respondeu não aparece nesta tela. */
 
     const VAZIO_DA_FILA = {
-        aguardando: 'Nenhum lead aguardando resposta.',
         ativa: 'Nenhuma conversa ativa ainda. Quando o cliente responder, o lead aparece aqui.'
     };
 
@@ -194,16 +196,12 @@
     }
 
     function clientesDaFila() {
-        const querRespondidos = filtroAtual === 'ativa';
-        return clientesCache.filter((cliente) => clienteRespondido(cliente) === querRespondidos);
+        return clientesCache.filter(clienteRespondido);
     }
 
     function atualizarContadores() {
         const ativa = clientesCache.filter(clienteRespondido).length;
-        const aguardando = clientesCache.length - ativa;
 
-        const contadorAguardando = $('contador-aguardando');
-        if (contadorAguardando) contadorAguardando.textContent = String(aguardando);
         const contadorAtiva = $('contador-ativa');
         if (contadorAtiva) contadorAtiva.textContent = String(ativa);
 
@@ -240,7 +238,7 @@
             vazio.style.cssText = 'padding:20px; color:var(--text-muted); text-align:center;';
             vazio.textContent = buscaAtual
                 ? 'Nenhum contato encontrado para esta busca.'
-                : (VAZIO_DA_FILA[filtroAtual] || 'Nenhum lead na sua carteira.');
+                : (VAZIO_DA_FILA[filtroAtual] || 'Nenhuma conversa na sua carteira.');
             lista.appendChild(vazio);
             return;
         }
@@ -806,7 +804,8 @@
             botao.addEventListener('click', () => {
                 document.querySelectorAll('.filters button').forEach((b) => b.classList.remove('active'));
                 botao.classList.add('active');
-                filtroAtual = botao.dataset.filtro === 'ativa' ? 'ativa' : 'aguardando';
+                // A lista é sempre a de conversas com resposta do cliente.
+                filtroAtual = 'ativa';
                 carregarClientes(false);
             });
         });

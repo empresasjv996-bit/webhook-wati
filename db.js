@@ -199,12 +199,28 @@ function criarBancoPostgres() {
             console.log('Estrutura do banco verificada.');
         },
 
-        async listarClientes({ status, busca, limite, vendedorEmail, somenteMeus }) {
+        async listarClientes({ status, busca, limite, vendedorEmail, somenteMeus, respondido }) {
             const filtros = [];
             const valores = [];
 
             if (status === 'ativos') filtros.push("status <> 'finalizado'");
             else if (status === 'finalizado') filtros.push("status = 'finalizado'");
+
+            // Painel do colaborador: só conversa em que o cliente já respondeu.
+            // (O admin não manda o parâmetro e continua vendo as duas filas.)
+            if (respondido === true || respondido === 'true' || respondido === 1 || respondido === '1') {
+                filtros.push(`EXISTS (
+                    SELECT 1 FROM mensagens m
+                     WHERE m.telefone = clientes.telefone
+                       AND m.direcao = 'recebida'
+                )`);
+            } else if (respondido === false || respondido === 'false' || respondido === '0') {
+                filtros.push(`NOT EXISTS (
+                    SELECT 1 FROM mensagens m
+                     WHERE m.telefone = clientes.telefone
+                       AND m.direcao = 'recebida'
+                )`);
+            }
 
             if (busca) {
                 valores.push(`%${busca}%`);
@@ -1199,11 +1215,19 @@ function criarBancoMemoria() {
             console.log('MODO DEMO: banco em memória pronto com dados de exemplo.');
         },
 
-        async listarClientes({ status, busca, limite, vendedorEmail, somenteMeus }) {
+        async listarClientes({ status, busca, limite, vendedorEmail, somenteMeus, respondido }) {
+            const responderam = (c) => mensagens.some((m) => m.telefone === c.telefone && m.direcao === 'recebida');
             let itens = Array.from(clientes.values());
 
             if (status === 'ativos') itens = itens.filter((c) => c.status !== 'finalizado');
             else if (status === 'finalizado') itens = itens.filter((c) => c.status === 'finalizado');
+
+            // Painel do colaborador pede só conversa viva (cliente já respondeu).
+            if (respondido === true || respondido === 'true' || respondido === 1 || respondido === '1') {
+                itens = itens.filter(responderam);
+            } else if (respondido === false || respondido === 'false' || respondido === '0') {
+                itens = itens.filter((c) => !responderam(c));
+            }
 
             if (busca) {
                 const alvo = String(busca).toLowerCase();
@@ -1225,7 +1249,7 @@ function criarBancoMemoria() {
                 status: c.status, criado_em: c.criado_em,
                 vendedor_email: c.vendedor_email || null, vendedor_nome: c.vendedor_nome || null,
                 // o cliente já respondeu? separa "Aguardando" de "Conversa ativa"
-                respondido: mensagens.some((m) => m.telefone === c.telefone && m.direcao === 'recebida')
+                respondido: responderam(c)
             }));
         },
 

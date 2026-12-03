@@ -1,11 +1,12 @@
 /* =========================================================
    QGC TEAM by JV - Teste das filas do painel do colaborador
    ---------------------------------------------------------
-   O painel tem só duas filas:
-     - Aguardando     -> o cliente ainda não respondeu
-     - Conversa ativa -> o cliente já respondeu
+   O painel do colaborador só mostra conversa viva:
+     - o cliente precisa ter respondido (respondido = true)
+   A fila "Aguardando" continua existindo na API e na tela
+   Conversas do admin, mas não no painel do colaborador.
    Confere o campo `respondido` em /api/clientes (modo demo),
-   a divisão das filas e o botão de recolher a ficha.
+   o filtro ?respondido=1 e o botão de recolher a ficha.
    Roda com: node test-painel-filas-e2e.js (modo demo, porta 3109).
    ========================================================= */
 
@@ -110,6 +111,29 @@ async function sessao(email) {
         assert.ok(!mensagensSemResposta.some((m) => m.direcao === 'recebida'),
             'quem está em Aguardando não tem nenhuma mensagem do cliente');
 
+        /* ---------- 1b. ?respondido=1 devolve só conversa viva ---------- */
+        const soAtivas = await lerJson(await fetch(
+            BASE + '/api/clientes?status=ativos&limite=200&respondido=1',
+            { headers: { Cookie: cookie } }
+        ));
+        assert.ok(Array.isArray(soAtivas) && soAtivas.length,
+            'o filtro respondido=1 devolve as conversas vivas: ' + JSON.stringify(soAtivas));
+        soAtivas.forEach((cliente) => {
+            assert.strictEqual(cliente.respondido, true,
+                'respondido=1 só traz quem o cliente respondeu: ' + JSON.stringify(cliente));
+        });
+        assert.strictEqual(soAtivas.length, ativas.length,
+            'respondido=1 traz exatamente as conversas ativas (' + ativas.length + ')');
+
+        const soAguardando = await lerJson(await fetch(
+            BASE + '/api/clientes?status=ativos&limite=200&respondido=0',
+            { headers: { Cookie: cookie } }
+        ));
+        soAguardando.forEach((cliente) => {
+            assert.strictEqual(cliente.respondido, false,
+                'respondido=0 só traz quem ainda não respondeu: ' + JSON.stringify(cliente));
+        });
+
         /* ao finalizar o atendimento o lead sai das duas filas */
         const finalizar = await fetch(BASE + '/api/finalizar', {
             method: 'POST',
@@ -125,38 +149,46 @@ async function sessao(email) {
         assert.ok(!depoisDeFinalizar.some((c) => c.telefone === semResposta.telefone),
             'lead finalizado não aparece em Aguardando nem em Conversa ativa');
 
-        console.log('OK - painel recebe as duas filas: ' + aguardando.length + ' aguardando / '
-            + ativas.length + ' conversa ativa');
+        console.log('OK - API devolve as duas filas e respondido=1 filtra as conversas vivas: '
+            + aguardando.length + ' aguardando / ' + ativas.length + ' conversa ativa');
 
-        /* ---------- 2. HTML: só duas filas + ficha recolhível ---------- */
+        /* ---------- 2. HTML: só a fila de conversas ativas + ficha recolhível ---------- */
         const html = fs.readFileSync('colaborador.html', 'utf8');
 
         const filtros = (html.match(/data-filtro="[^"]+"/g) || [])
             .map((item) => item.replace('data-filtro="', '').replace('"', ''));
 
-        assert.deepStrictEqual(filtros, ['aguardando', 'ativa'],
-            'painel do colaborador tem só as filas Aguardando e Conversa ativa: ' + JSON.stringify(filtros));
-        assert.ok(!/data-filtro="(todos|finalizados|ativos)"/.test(html),
-            'as abas antigas (Todos / Finalizados) saíram do painel');
-        assert.ok(/id="contador-aguardando"/.test(html) && /id="contador-ativa"/.test(html),
-            'as filas mostram quantos leads têm');
+        assert.deepStrictEqual(filtros, ['ativa'],
+            'painel do colaborador tem só a fila de conversas ativas: ' + JSON.stringify(filtros));
+        assert.ok(!/data-filtro="(todos|finalizados|ativos|aguardando)"/.test(html),
+            'a aba Aguardando saiu do painel do colaborador');
+        assert.ok(/id="contador-ativa"/.test(html), 'a fila mostra quantas conversas têm');
+        assert.ok(!/id="contador-aguardando"/.test(html),
+            'o contador de Aguardando saiu do painel do colaborador');
 
         assert.ok(/id="painel-ficha"/.test(html), 'painel da ficha tem id para recolher');
         assert.ok(/id="ficha-corpo"/.test(html), 'conteúdo da ficha fica num bloco recolhível');
         assert.ok(/id="btn-ficha"[^>]*aria-expanded="true"/.test(html), 'botão de recolher a ficha começa aberto');
         assert.ok(/aria-controls="ficha-corpo"/.test(html), 'botão de recolher aponta para a ficha');
 
-        console.log('OK - painel do colaborador tem as duas filas e a ficha recolhível');
+        console.log('OK - painel do colaborador tem só conversas ativas e a ficha recolhível');
 
         /* ---------- 3. JS/CSS que fazem a tela funcionar ---------- */
         const js = fs.readFileSync('colaborador.js', 'utf8');
 
         assert.ok(/parametros\.set\('status', 'ativos'\)/.test(js),
-            'as duas filas carregam só atendimentos abertos');
+            'a lista carrega só atendimentos abertos');
+        assert.ok(/parametros\.set\('respondido', '1'\)/.test(js),
+            'a lista pede ao servidor só conversa em que o cliente respondeu');
         assert.ok(!/finalizados/.test(js), 'o painel não pede mais a lista de finalizados');
         assert.ok(/function clienteRespondido/.test(js) && /function clientesDaFila/.test(js),
-            'o painel separa os leads pelo campo respondido');
-        assert.ok(/const VAZIO_DA_FILA/.test(js), 'cada fila tem mensagem própria de lista vazia');
+            'o painel filtra os leads pelo campo respondido');
+        assert.ok(/return clientesCache\.filter\(clienteRespondido\)/.test(js),
+            'clientesDaFila mostra só quem o cliente respondeu (sem a fila Aguardando)');
+        assert.ok(!/contador-aguardando/.test(js),
+            'o JS não procura mais o contador de Aguardando');
+        assert.ok(/const VAZIO_DA_FILA/.test(js),
+            'a lista vazia explica que o lead só aparece quando o cliente responder');
         assert.ok(/function aplicarEstadoFicha/.test(js) && /qgc-ficha-recolhida/.test(js),
             'estado da ficha é aplicado e lembrado entre visitas');
         assert.ok(/contatos\.unshift\(aberto\)/.test(js),

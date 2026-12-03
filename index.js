@@ -1683,6 +1683,10 @@ app.get('/api/clientes', async (req, res) => {
     const status = String(req.query.status || 'ativos');
     const limite = Math.min(parseInt(req.query.limite, 10) || 50, 200);
     const somenteMeus = req.query.meus === '1';
+    // ?respondido=1 -> só conversas em que o cliente já respondeu (é o que o
+    // painel do colaborador pede); ?respondido=0 -> só os que não responderam.
+    const parametroRespondido = String(req.query.respondido || '').trim();
+    const respondido = parametroRespondido === '' ? null : (parametroRespondido === '1');
 
     // Colaborador: sempre restrito à própria carteira (ignora ?meus=).
     // Admin: vê tudo, mas pode filtrar por ?vendedor=email.
@@ -1691,7 +1695,7 @@ app.get('/api/clientes', async (req, res) => {
         : String(req.user.email || '').trim();
 
     try {
-        const clientes = await banco.listarClientes({ status, busca, limite, vendedorEmail, somenteMeus });
+        const clientes = await banco.listarClientes({ status, busca, limite, vendedorEmail, somenteMeus, respondido });
         res.json(clientes);
     } catch (error) {
         console.error('Erro em /api/clientes:', error.message);
