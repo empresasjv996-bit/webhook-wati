@@ -216,6 +216,18 @@
         });
     }
 
+    /* No celular a conversa fica empilhada abaixo da lista: ao tocar no
+       contato a tela desce até o chat. No desktop não há rolagem de página,
+       então a chamada não muda nada. */
+    function rolarParaConversa() {
+        if (!window.matchMedia('(max-width: 980px)').matches) return;
+
+        const chat = document.querySelector('.chat-area');
+        if (chat && typeof chat.scrollIntoView === 'function') {
+            chat.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    }
+
     function renderizarLista() {
         const lista = $('lista-contatos');
         if (!lista) return;
@@ -252,15 +264,27 @@
             // Conversa fixada = está aberta no chat, mas é da outra fila
             const fixado = !naFila.has(cliente.telefone);
             const etiqueta = fixado ? 'aberto' : (respondeu ? 'respondeu' : 'aguardando');
+            // A lista só mostra conversa respondida, então a etiqueta
+            // "respondeu" repetia em toda linha e roubava o espaço do nome.
+            // Fica só o selo da conversa aberta aqui no chat.
+            const selo = fixado
+                ? `<span class="tag-fila aberto" title="Aberto no chat">${etiqueta}</span>`
+                : '';
             item.innerHTML = `
                 <div class="avatar">${escaparHtml(iniciais(cliente.nome))}</div>
                 <div class="contact-info">
                     <h4>${escaparHtml(cliente.nome || 'Sem nome')}</h4>
                     <p>${escaparHtml(cliente.mensagem || 'Sem mensagem')}</p>
                 </div>
-                <span class="tag-fila${fixado ? ' aberto' : (respondeu ? ' ativa' : '')}">${etiqueta}</span>
+                ${selo}
             `;
-            item.addEventListener('click', () => abrirCliente(cliente));
+            item.addEventListener('click', async () => {
+                // só rola depois que a conversa carregou: rolando antes,
+                // a altura nova das mensagens jogava o cabeçalho do chat
+                // para fora da tela no celular
+                await abrirCliente(cliente);
+                rolarParaConversa();
+            });
             lista.appendChild(item);
         });
     }
