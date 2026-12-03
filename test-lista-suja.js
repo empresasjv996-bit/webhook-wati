@@ -514,8 +514,8 @@ assert.ok(telaListas.includes('id="lista-mapeamento"'), 'vínculo de colunas no 
 assert.ok(telaListas.includes('onclick="analisarLista()"'), 'botão Analisar colunas');
 assert.ok(telaListas.includes('onclick="salvarLista()"'), 'botão Importar lista');
 assert.ok(telaListas.includes('onclick="limparImportacaoLista()"'), 'botão Limpar do painel de importação');
-assert.ok(html.includes('id="extrator-aviso"'), 'aviso de servidor sem Chrome na tela Consultar CPF');
-assert.ok(html.includes('onclick="copiarComandoExtrator()"'), 'botão Copiar comando do extrator local');
+assert.ok(html.includes('id="view-cnpj"'), 'tela Consultar CNPJ no lugar do extrator de CPF');
+assert.ok(!html.includes('id="extrator-aviso"'), 'tela Consultar CPF saiu do painel');
 assert.ok(telaListas.includes('id="tabela-listas"'), 'listas salvas na mesma tela');
 assert.ok(painel.includes("if (view === 'listasuja') view = 'listas';"), 'irPara aceita o apelido antigo "listasuja"');
 assert.ok(painel.includes('function abrirImportacaoLista('), 'app.js leva o usuário ao painel de importação');
@@ -530,8 +530,7 @@ assert.ok(!html.includes('src="lista-suja.js"'), 'parser do dump não é mais ca
 
 ['analisarLista', 'lerArquivoLista', 'baixarModeloLista', 'renderizarMapaLista',
     'montarContatosDaLista', 'atualizarResumoLista', 'verificarNumerosLista',
-    'salvarLista', 'carregarListas', 'limparImportacaoLista', 'abrirImportacaoLista',
-    'verificarExtratorPainel', 'copiarComandoExtrator'].forEach((nome) => {
+    'salvarLista', 'carregarListas', 'limparImportacaoLista', 'abrirImportacaoLista'].forEach((nome) => {
     assert.ok(painel.includes('function ' + nome + '('), 'app.js define ' + nome);
 });
 

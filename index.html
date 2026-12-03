@@ -32,11 +32,8 @@
                         <button type="button" data-view="conversas" onclick="irParaConversas()">
                             Conversas <small>Atendimento no WhatsApp</small>
                         </button>
-                        <button type="button" data-view="clientes" onclick="mostrarClientes()">
-                            Clientes <small>Fichas e status</small>
-                        </button>
-                        <button type="button" data-view="extrator" onclick="irPara('extrator')">
-                            Consultar CPF <small>CPF → nome e telefone</small>
+                        <button type="button" data-view="cnpj" onclick="irPara('cnpj')">
+                            Consultar CNPJ <small>Telefone e e-mail da empresa</small>
                         </button>
                         <button type="button" data-view="spyhub" onclick="irPara('spyhub')">
                             Verificação SpyHub <small>CPF x final do telefone</small>
@@ -106,14 +103,6 @@
                         </div>
                     </div>
 
-                    <div class="card" onclick="mostrarClientes()">
-                        <div class="card-icon">👥</div>
-                        <div class="card-data">
-                            <h3>Clientes</h3>
-                            <p id="total-clientes">0 cliente(s)</p>
-                        </div>
-                    </div>
-
                     <div class="card" onclick="mostrarListas()">
                         <div class="card-icon">📂</div>
                         <div class="card-data">
@@ -155,55 +144,68 @@
 
             <!-- CONVERSAS -->
             <section class="view oculto" id="view-conversas">
-                <div class="section-title">
+                <div class="section-title conversas-cabecalho">
                     <div>
-                        <h1>Conversas</h1>
+                        <h1>Conversas <span class="selo-vivo" title="A tela se atualiza sozinha"><span class="selo-ponto"></span>ao vivo</span></h1>
                         <p>Atendimentos em tempo real — abra o contato e responda pelo WhatsApp.</p>
                     </div>
                     <div class="chat-actions">
+                        <button class="btn-mini" onclick="atualizarConversas()" title="Buscar conversas novas">↻ Atualizar</button>
                         <button class="btn-mini" onclick="baixarBackupConversas()" title="Baixar todas as conversas em JSON">⬇ Backup</button>
                         <button class="btn-mini danger" onclick="limparConversasDoPainel()" title="Apagar o histórico de todas as conversas">🧹 Limpar histórico</button>
                         <button class="btn-mini danger" onclick="limparDadosDoPainel()" title="Apagar clientes, conversas e listas de teste">🧨 Limpar tudo</button>
-                        <button class="btn-mini" onclick="atualizarConversas()">↻ Atualizar</button>
                     </div>
                 </div>
 
                 <div class="conversas-layout">
                     <aside class="painel-contatos">
-                        <input id="pesquisa-conversas" class="form-control" type="text" placeholder="Pesquisar contato..." onkeyup="pesquisarClientes(this.value)">
-                        <div class="filtro-conversas">
-                            <label for="filtro-conversas-vendedor">👤 Analisar conversas de</label>
-                            <select id="filtro-conversas-vendedor" class="form-control" title="Mostrar só as conversas do colaborador escolhido" onchange="filtrarConversasPorVendedor(this.value)">
-                                <option value="">Todos os colaboradores</option>
-                            </select>
+                        <div class="painel-filtros">
+                            <div class="busca-campo">
+                                <span class="busca-icone" aria-hidden="true">🔍</span>
+                                <input id="pesquisa-conversas" class="form-control" type="text" placeholder="Pesquisar contato..." onkeyup="pesquisarClientes(this.value)">
+                            </div>
+
+                            <div class="filtros" role="group" aria-label="Fila de conversas">
+                                <button class="active" data-fila="aguardando" onclick="filtrarConversas('aguardando', this)" title="Leads que ainda não responderam">Aguardando <span class="contador" id="contador-aguardando-admin">0</span></button>
+                                <button data-fila="ativa" onclick="filtrarConversas('ativa', this)" title="Conversas em que o cliente já respondeu">Conversa ativa <span class="contador" id="contador-ativa-admin">0</span></button>
+                            </div>
+
+                            <div class="filtro-conversas">
+                                <label for="filtro-conversas-vendedor">👤 Analisar conversas de</label>
+                                <select id="filtro-conversas-vendedor" class="form-control" title="Mostrar só as conversas do colaborador escolhido" onchange="filtrarConversasPorVendedor(this.value)">
+                                    <option value="">Todos os colaboradores</option>
+                                </select>
+                            </div>
                         </div>
-                        <div class="filtros">
-                            <button class="active" data-fila="aguardando" onclick="filtrarConversas('aguardando', this)" title="Leads que ainda não responderam">Aguardando <span class="contador" id="contador-aguardando-admin">0</span></button>
-                            <button data-fila="ativa" onclick="filtrarConversas('ativa', this)" title="Conversas em que o cliente já respondeu">Conversa ativa <span class="contador" id="contador-ativa-admin">0</span></button>
+
+                        <div class="lista-cabecalho">
+                            <span id="lista-titulo-fila">Aguardando resposta</span>
+                            <span class="lista-total" id="lista-total-fila">0</span>
                         </div>
+
                         <div class="contact-list" id="contact-list"></div>
                     </aside>
 
                     <section class="chat-area">
                         <div class="chat-header">
                             <div class="avatar" id="chat-avatar">?</div>
-                            <div>
+                            <div class="chat-quem">
                                 <h2 id="chat-name">Nenhuma conversa</h2>
                                 <p id="chat-status">Selecione um contato</p>
                             </div>
                             <div class="chat-actions">
-                                <button class="btn-mini" onclick="abrirFicha()">📋 Ficha</button>
-                                <button class="btn-mini danger" onclick="finalizarAtendimento()">✅ Finalizar</button>
+                                <button class="btn-mini" onclick="abrirFicha()" title="Abrir a ficha do cliente">📋 Ficha</button>
+                                <button class="btn-mini danger" onclick="finalizarAtendimento()" title="Encerrar o atendimento">✅ Finalizar</button>
                             </div>
                         </div>
                         <div class="messages" id="messages"></div>
                         <div class="template-bar">
-                            <span class="template-bar-titulo">Ticket vencido?</span>
+                            <span class="template-bar-titulo">🎫 Ticket vencido?</span>
                             <select id="select-template" aria-label="Template aprovado para reabrir a conversa">
                                 <option value="">Carregando templates...</option>
                             </select>
                             <button type="button" class="btn-template" onclick="enviarTemplateReabertura()">Enviar template</button>
-                            <span class="template-bar-dica">Enviar o template reengaja o cliente, mas o texto livre só volta quando ele responder.</span>
+                            <span class="template-bar-dica">O template reengaja o cliente, mas o texto livre só volta quando ele responder.</span>
                         </div>
                         <div class="input-area">
                             <input type="file" id="input-imagem-admin" accept="image/png,image/jpeg,image/webp" hidden
@@ -217,36 +219,6 @@
                 </div>
             </section>
 
-            <!-- CLIENTES -->
-            <section class="view oculto" id="view-clientes">
-                <div class="section-title">
-                    <div>
-                        <h1>Clientes</h1>
-                        <p>Base completa do banco de dados com status de negociação.</p>
-                    </div>
-                    <input id="pesquisa-clientes" class="form-control" type="text" placeholder="Pesquisar por nome ou telefone..." onkeyup="pesquisarClientes(this.value)">
-                </div>
-
-                <div class="screen-panel">
-                    <div class="table-container">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Cliente</th>
-                                    <th>Telefone</th>
-                                    <th>Última mensagem</th>
-                                    <th>Vendedor</th>
-                                    <th>Entrada</th>
-                                    <th>Ações</th>
-                                </tr>
-                            </thead>
-                            <tbody id="tabela-clientes">
-                                <tr><td colspan="6" class="vazio">Carregando clientes...</td></tr>
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </section>
             <!-- LISTAS: importação de contatos (colar/arquivo -> colunas -> Wati) -->
             <section class="view oculto" id="view-listas">
                 <div class="section-title">
@@ -551,78 +523,19 @@
                 </div>
             </section>
 
-            <!-- CONSULTAR CPF (EXTRATOR) -->
-            <section class="view oculto" id="view-extrator">
+            <!-- CONSULTAR CNPJ: dados públicos da Receita -> telefone/e-mail -> importação -->
+            <section class="view oculto" id="view-cnpj">
                 <div class="section-title">
                     <div>
-                        <h1>Consultar CPF (Extrator)</h1>
-                        <p>Envia os CPFs para o <strong>extratorgov.online</strong> (conta cliente1010) e devolve o telefone de cada um. A extração roda no painel do site, <strong>um CPF por vez (~1 minuto cada)</strong>. Abaixo continuam a coleta de telefones de CNPJ e a consulta pública da Receita.</p>
+                        <h1>Consultar CNPJ</h1>
+                        <p>Base pública da Receita (BrasilAPI / Minha Receita): razão social, situação, endereço e <strong>telefone e e-mail da empresa</strong>. Os telefones marcados com ↪ ficam prontos para a importação de listas.</p>
                     </div>
-                    <button class="btn-mini" onclick="limparExtrator()">🧹 Limpar</button>
+                    <button class="btn-mini" onclick="limparConsultaCnpj()">🧹 Limpar</button>
                 </div>
 
-                <div class="listas-grid">
-                    <div class="screen-panel">
-                        <div class="form-group">
-                            <label>1. Cole os CPFs ou carregue um arquivo (um por linha)</label>
-                            <textarea id="extrator-texto" class="form-control lista-texto" placeholder="529.982.247-25&#10;11144477735"></textarea>
-                            <small class="mapa-ajuda" style="display: block; margin-top: 8px;">
-                                Aceita com ou sem máscara (<code>529.982.247-25</code> ou <code>52998224725</code>).
-                                Máximo de 25 CPFs por consulta (~1 minuto por CPF).
-                            </small>
-                        </div>
-
-                        <div class="file-row">
-                            <input id="extrator-arquivo" type="file" accept=".txt,.csv" onchange="carregarArquivoCpfs(this)">
-                            <small>Arquivo .txt/.csv lido no seu navegador: entram na caixa só as linhas com CPF (11 dígitos).</small>
-                        </div>
-
-                        <button class="btn-primary" id="btn-consultar-cpfs" style="margin-top: 16px" onclick="consultarCpfsExtrator()">Consultar CPFs</button>
-                        <p id="extrator-progresso" class="mapa-resumo"></p>
-                        <p id="extrator-status" class="mapa-ajuda" style="margin-top: 8px;"></p>
-
-                        <p id="extrator-aviso" class="aviso-extrator oculto">
-                            <strong>Este servidor não tem Chrome.</strong>
-                            A consulta automática não roda aqui: rode no seu computador
-                            <code>node extrator.js testar cpfs.txt</code> e clique em
-                            <strong>↪ Usar na importação</strong> para levar os telefones para a tela <strong>Listas</strong>.
-                            <button class="btn-mini" type="button" onclick="copiarComandoExtrator()">Copiar comando</button>
-                        </p>
-                    </div>
-
-                    <div class="screen-panel">
-                        <h3 style="font-size: 1.05rem; margin-bottom: 6px;">Resultado</h3>
-                        <p class="mapa-ajuda">CPF → nome e telefone(s) retornados pelo extrator. Telefones já no formato Wati (55 + DDD + número).</p>
-
-                        <div id="extrator-resumo" class="validar-resumo"></div>
-
-                        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0;">
-                            <button class="btn-mini" type="button" onclick="baixarExtrator()">⬇ Baixar .csv</button>
-                            <button class="btn-mini" type="button" onclick="copiarTelefonesExtrator()">📋 Copiar telefones</button>
-                            <button class="btn-mini" type="button" onclick="usarExtratorNaLista()">↪ Usar na importação</button>
-                        </div>
-
-                        <div class="table-container">
-                            <table>
-                                <thead>
-                                    <tr>
-                                        <th>CPF</th>
-                                        <th>Status</th>
-                                        <th>Nome</th>
-                                        <th>Telefone(s)</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="tabela-extrator">
-                                    <tr><td colspan="4" class="vazio">Cole os CPFs e clique em “Consultar CPFs”.</td></tr>
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="screen-panel" style="margin-top: 18px;">
-                    <h3 style="font-size: 1.05rem; margin-bottom: 6px;">2. Telefones coletados (CNPJ)</h3>
-                    <p class="mapa-ajuda">Telefones de empresas que você marcou com ↪ na consulta de CNPJ, prontos para copiar ou importar.</p>
+                <div class="screen-panel">
+                    <h3 style="font-size: 1.05rem; margin-bottom: 6px;">Telefones coletados</h3>
+                    <p class="mapa-ajuda">Telefones de empresas que você marcou com ↪ abaixo, prontos para copiar ou importar.</p>
 
                     <div style="display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0;">
                         <button class="btn-mini" type="button" onclick="copiarColetados()">📋 Copiar</button>
@@ -634,7 +547,7 @@
                 </div>
 
                 <div class="screen-panel" style="margin-top: 18px;">
-                    <h3 style="font-size: 1.05rem; margin-bottom: 6px;">3. Consultar CNPJ (dados públicos)</h3>
+                    <h3 style="font-size: 1.05rem; margin-bottom: 6px;">Consultar CNPJ (dados públicos)</h3>
                     <p class="mapa-ajuda">
                         Consulta a base pública da Receita (BrasilAPI / Minha Receita): razão social, nome fantasia,
                         situação, CNAE, endereço e <strong>telefone e e-mail da empresa</strong>. Não traz CPF de sócio

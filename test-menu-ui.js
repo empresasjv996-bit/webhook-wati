@@ -120,7 +120,7 @@ contexto.globalThis = contexto;
 vm.createContext(contexto);
 vm.runInContext(fs.readFileSync('app.js', 'utf8'), contexto, { filename: 'app.js' });
 
-['carregarDashboard', 'carregarConversas', 'carregarTabelaClientes', 'carregarListas', 'carregarCanais',
+['carregarDashboard', 'carregarConversas', 'carregarListas', 'carregarCanais',
     'carregarWebhook', 'carregarVendedoresCampanha', 'carregarListasCampanha', 'carregarCampanhas',
     'alterarCanalCampanha', 'iniciarAtividadeWati', 'carregarLogs', 'carregarAuditoria', 'carregarUsuarios',
     'pararAtividadeWati'].forEach((nome) => { contexto[nome] = () => {}; });
@@ -167,7 +167,7 @@ assert.strictEqual(direto('listas').classList.contains('active'), true, 'botão 
 assert.strictEqual(tela('listas').classList.contains('oculto'), false, 'tela Listas aparece');
 assert.strictEqual(conteudo.scrollTop, 0, 'troca de tela volta ao topo');
 
-contexto.irPara('extrator');
-assert.deepStrictEqual(ativo(), ['contatos'], 'grupo Contatos destacado em Consultar CPF');
+contexto.irPara('cnpj');
+assert.deepStrictEqual(ativo(), ['contatos'], 'grupo Contatos destacado em Consultar CNPJ');
 
 console.log('OK - menu: Início/Listas diretos e grupos Contatos/Envio/Sistema abrem, fecham e destacam a tela atual');

@@ -57,8 +57,10 @@ O resumo aparece em `#lista-progresso` (contatos, repetidos removidos, linhas se
 
 Outras telas preenchem `#lista-texto`, chamam `analisarLista()` e abrem o painel (`abrirImportacaoLista`):
 
-- **Consultar CPF (Extrator)** → `↪ Usar na importação` (`usarExtratorNaLista`);
-- **Telefones coletados** (consulta de CNPJ) → `↪ Usar na importação` (`usarColetadosNaLista`).
+- **Consultar CNPJ** → `↪ Usar na importação` em *Telefones coletados* (`usarColetadosNaLista`).
+
+A antiga tela **Consultar CPF** (extrator automático) saiu do painel; o extrator continua
+disponível pelo CLI (`node extrator.js testar cpfs.txt`) e pela rota `POST /api/extrator/consultar`.
 
 ## 3. O que saiu da tela
 
@@ -73,7 +75,7 @@ não existem mais em `app.js`/`index.html` (o histórico do git tem a versão an
 
 | Arquivo | Papel |
 |---|---|
-| `app.js` | `organizarLista`, `organizarListaBruta`, `textoDaListaOrganizada`, `telefoneDaLista`, `telefoneLimpo`, `telefoneNoTexto`, `tipoDaCelula`, `analisarLista`, `lerArquivoLista`, `baixarModeloLista`, `renderizarMapaLista`, `montarContatosDaLista`, `atualizarResumoLista`, `verificarNumerosLista`, `salvarLista`, `carregarListas`, `excluirLista`, `limparImportacaoLista`, `abrirImportacaoLista`, `usarExtratorNaLista`, `usarColetadosNaLista`. |
+| `app.js` | `organizarLista`, `organizarListaBruta`, `textoDaListaOrganizada`, `telefoneDaLista`, `telefoneLimpo`, `telefoneNoTexto`, `tipoDaCelula`, `analisarLista`, `lerArquivoLista`, `baixarModeloLista`, `renderizarMapaLista`, `montarContatosDaLista`, `atualizarResumoLista`, `verificarNumerosLista`, `salvarLista`, `carregarListas`, `excluirLista`, `limparImportacaoLista`, `abrirImportacaoLista`, `usarColetadosNaLista`. |
 | `index.html` | `#view-listas` com `#painel-importar` (nome, `#lista-bruta`, `#lista-texto`, arquivo, `#lista-mapeamento`) e `#tabela-listas`. |
 | `style.css` | `.lista-texto`, `.lista-bruta`, `.file-row`, `.mapa-*`. |
 | `lista-suja.js` | Parser puro do dump (navegador + Node). **Não é mais carregado pelo painel**; fica no repositório como módulo e continua coberto por `test-lista-suja.js`. |

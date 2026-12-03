@@ -141,31 +141,6 @@ assert.strictEqual(preview, 'Olá «{{1}}», sobre QGC TEAM by JV.');
 
 console.log('OK - importação no formato de listas por variáveis');
 
-/* ---------- Consultar CPF: arquivo local rende só CPFs ---------- */
-const doArquivo = limpo(noApp(`
-    cpfsDeTexto([
-        'CPF Persona:            256.255.598-80',
-        'CPF colado:             21970056851',
-        'CPF com máscara:        357.409.008-08',
-        'CNPJ:                   26.526.968/0001-40',
-        'CEP:                    09820-020',
-        'Telefone:               (11) 98765-4321',
-        'CPF repetido:           256.255.598-80',
-        'Data:                   11/11/2016'
-    ].join('\\n'))
-`));
-
-assert.deepStrictEqual(doArquivo, [
-    '25625559880',
-    '21970056851',
-    '35740900808'
-]);
-
-/* CPF com pontos e hífen também entra sozinho */
-assert.deepStrictEqual(limpo(noApp(`cpfsDeTexto('384.545.288-90')`)), ['38454528890']);
-
-console.log('OK - leitura de arquivo na consulta de CPF aproveita só CPFs');
-
 /* ---------- index.js (resolução no envio) ---------- */
 const { valorDoContato } = require('./index.js');
 

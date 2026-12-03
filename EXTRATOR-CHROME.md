@@ -1,9 +1,13 @@
 # Extrator automático dentro do servidor (Chrome no Render)
 
-Até hoje o painel publicado no Render não conseguia consultar CPFs: o container
+Até pouco tempo o painel publicado no Render não conseguia consultar CPFs: o container
 não tem navegador, e o `extrator.js` precisa de um Chrome para logar no
 `extratorgov.online` e ler as linhas `✓ [LIVE] ...`. O resultado era "sem
 retorno" em todo CPF.
+
+A tela **Consultar CPF** saiu do painel (ficou só a **Consultar CNPJ**, que usa a base
+pública da Receita). O extrator abaixo continua valendo para o CLI e para a rota
+`POST /api/extrator/consultar`, que é o que o `extrator.js` usa.
 
 A partir de agora existem dois modos:
 
@@ -49,8 +53,7 @@ Chromium só existe na imagem Docker.
    - **Standard (2 GB)** é o mínimo recomendado para rodar sem sustos.
 3. Deploy. No log você deve ver o `npm ci`, o `apt-get ... chromium` e depois
    `Servidor rodando na porta 10000`.
-4. Confirme o extrator: entre no painel e abra **Consultar CPF**. O aviso amarelo
-   **não** deve aparecer. Em `GET /api/extrator/status` (logado como admin) deve
+4. Confirme o extrator pela API: em `GET /api/extrator/status` (logado como admin) deve
    vir `"navegador": true`, `"headless": true` e `"motivo": "chrome-fechado"` —
    o Chrome só sobe na primeira consulta.
 
@@ -121,7 +124,7 @@ avise que eu ajusto os seletores.
 
 Se preferir não pagar plano maior, o caminho continua funcionando:
 
-1. Tela **Consultar CPF** → **⬇ Baixar .csv** (ou copie os CPFs do arquivo que você já tem);
+1. junte os CPFs num `.txt` (um por linha) ou use o `.csv` que você já tem;
 2. no seu PC: `node extrator.js testar cpfs.txt`;
-3. na tela **Consultar CPF**, clique em **↪ Usar na importação** para levar os telefones
-   para a tela **Listas** (ou cole o arquivo/telefones direto em *Arquivo ou contatos colados*).
+3. cole os telefones revelados em **Listas** → *Arquivo ou contatos colados* (ou leve os
+   telefones coletados na tela **Consultar CNPJ** com **↪ Usar na importação**).

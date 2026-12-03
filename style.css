@@ -209,69 +209,108 @@ tr:hover td { background: rgba(0, 255, 128, 0.03); }
 /* =========================================================
    CONVERSAS
    ========================================================= */
-.conversas-layout { display: flex; gap: 15px; height: calc(94vh - 215px); min-height: 420px; }
+.conversas-cabecalho { align-items: center; flex-wrap: wrap; gap: 12px; }
+.selo-vivo { display: inline-flex; align-items: center; gap: 6px; margin-left: 10px; padding: 3px 10px 3px 8px; border-radius: 999px; background: rgba(0, 255, 128, 0.1); border: 1px solid rgba(0, 255, 128, 0.28); color: var(--green); font-size: 0.62rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em; vertical-align: middle; }
+.selo-ponto { width: 6px; height: 6px; border-radius: 50%; background: var(--green); box-shadow: 0 0 8px var(--green); animation: seloPulsar 1.8s ease-in-out infinite; }
+@keyframes seloPulsar { 0%, 100% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(0.75); } }
+
+.conversas-layout { display: flex; gap: 15px; height: calc(94vh - 215px); min-height: 460px; }
 
 .painel-contatos {
-    width: 320px; background: var(--bg-glass); backdrop-filter: blur(16px); border: 1px solid var(--border);
-    border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: hidden;
+    width: 330px; flex-shrink: 0; display: flex; flex-direction: column; overflow: hidden;
+    background: var(--bg-glass); backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 20px;
 }
 
-.filtros { display: flex; gap: 6px; }
-.filtros button { flex: 1; background: transparent; border: 1px solid transparent; color: var(--text-muted); font-size: 0.72rem; font-weight: 700; padding: 8px 6px; border-radius: 8px; cursor: pointer; transition: 0.2s; display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
-.filtros button.active { background: rgba(0, 255, 128, 0.1); color: var(--green); border-color: rgba(0, 255, 128, 0.25); }
-.filtros button .contador { min-width: 20px; padding: 1px 6px; border-radius: 20px; background: rgba(255,255,255,0.08); color: var(--text-muted); font-size: 0.66rem; font-weight: 800; }
-.filtros button.active .contador { background: rgba(0, 255, 128, 0.18); color: var(--green); }
+.painel-filtros { display: flex; flex-direction: column; gap: 10px; padding: 16px 16px 12px; border-bottom: 1px solid var(--border); }
+
+/* Busca com ícone dentro do campo */
+.busca-campo { position: relative; display: flex; align-items: center; }
+.busca-icone { position: absolute; left: 12px; font-size: 0.78rem; opacity: 0.6; pointer-events: none; }
+.busca-campo .form-control { width: 100%; padding: 10px 12px 10px 34px; font-size: 0.8rem; border-radius: 12px; }
+.busca-campo .form-control:focus { border-color: rgba(0, 255, 128, 0.35); }
+
+/* Alternador de filas (Aguardando / Conversa ativa) */
+.filtros { display: flex; gap: 4px; padding: 4px; background: rgba(0, 0, 0, 0.28); border: 1px solid var(--border); border-radius: 14px; }
+.filtros button { flex: 1; background: transparent; border: 1px solid transparent; color: var(--text-muted); font-size: 0.72rem; font-weight: 700; padding: 8px 6px; border-radius: 10px; cursor: pointer; transition: 0.2s; display: flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap; }
+.filtros button:hover { color: #fff; }
+.filtros button.active { background: rgba(0, 255, 128, 0.12); color: var(--green); border-color: rgba(0, 255, 128, 0.28); box-shadow: 0 4px 14px rgba(0, 255, 128, 0.08); }
+.filtros button .contador { min-width: 20px; padding: 1px 6px; border-radius: 20px; background: rgba(255, 255, 255, 0.08); color: var(--text-muted); font-size: 0.64rem; font-weight: 800; }
+.filtros button.active .contador { background: rgba(0, 255, 128, 0.2); color: var(--green); }
 
 /* filtro "Analisar conversas de" (colaborador dono do lead) */
 .filtro-conversas { display: flex; flex-direction: column; gap: 5px; }
-.filtro-conversas label { font-size: 0.66rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--text-muted); }
+.filtro-conversas label { font-size: 0.62rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
 .filtro-conversas select { width: 100%; padding: 9px 12px; font-size: 0.78rem; border-radius: 10px; cursor: pointer; }
 .filtro-conversas select:focus { border-color: rgba(0, 255, 128, 0.35); }
 
-.contact-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 4px; }
-.contact-item { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; border: 1px solid transparent; cursor: pointer; transition: 0.2s; }
-.contact-item:hover { background: rgba(255,255,255,0.04); }
-.contact-item.active { background: rgba(0, 255, 128, 0.08); border-color: rgba(0, 255, 128, 0.25); }
-.contact-item .avatar { width: 32px; height: 32px; font-size: 0.75rem; flex-shrink: 0; }
+/* Cabeçalho da lista: nome da fila + total */
+.lista-cabecalho { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 12px 18px 8px; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.07em; text-transform: uppercase; color: var(--text-muted); }
+.lista-total { min-width: 22px; padding: 2px 8px; border-radius: 20px; background: rgba(0, 255, 128, 0.12); border: 1px solid rgba(0, 255, 128, 0.22); color: var(--green); font-size: 0.64rem; text-align: center; }
+
+.contact-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding: 0 12px 14px; }
+.contact-list::-webkit-scrollbar { width: 6px; }
+.contact-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 20px; }
+.contact-list .vazio { margin: auto; padding: 10px; font-size: 0.78rem; line-height: 1.5; }
+
+.contact-item { display: flex; align-items: flex-start; gap: 10px; padding: 11px; border-radius: 14px; border: 1px solid transparent; cursor: pointer; transition: 0.18s; }
+.contact-item:hover { background: rgba(255, 255, 255, 0.05); border-color: rgba(255, 255, 255, 0.06); }
+.contact-item.active { background: rgba(0, 255, 128, 0.09); border-color: rgba(0, 255, 128, 0.3); }
+.contact-item .avatar { width: 34px; height: 34px; font-size: 0.74rem; flex-shrink: 0; }
+.contact-item .avatar.avatar-ativo { box-shadow: 0 0 0 2px rgba(0, 255, 128, 0.45); }
 .contact-info { flex: 1; min-width: 0; }
-.contact-info h4 { font-size: 0.85rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.contact-info p { font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.contact-owner { display: block; margin-top: 2px; font-size: 0.66rem; color: var(--text-muted); opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.contact-item .tag-fila { flex-shrink: 0; align-self: flex-start; margin-top: 2px; font-size: 0.58rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.3px; padding: 2px 6px; border-radius: 20px; color: var(--text-muted); background: rgba(255,255,255,0.06); white-space: nowrap; }
-.contact-item .tag-fila.ativa { color: var(--green); background: rgba(0,255,128,0.12); border: 1px solid rgba(0,255,128,0.25); }
-.contact-item .tag-fila.aberto { color: #fff; background: rgba(255,255,255,0.14); }
+.contact-linha { display: flex; align-items: center; gap: 6px; }
+.contact-linha h4 { flex: 1; min-width: 0; font-size: 0.84rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contact-info p { margin-top: 3px; font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contact-owner { display: block; margin-top: 4px; font-size: 0.64rem; color: var(--text-muted); opacity: 0.8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.contact-item .tag-fila { flex-shrink: 0; font-size: 0.56rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.04em; padding: 2px 7px; border-radius: 20px; color: var(--text-muted); background: rgba(255, 255, 255, 0.06); white-space: nowrap; }
+.contact-item .tag-fila.ativa { color: var(--green); background: rgba(0, 255, 128, 0.12); border: 1px solid rgba(0, 255, 128, 0.25); }
+.contact-item .tag-fila.aberto { color: #fff; background: rgba(255, 255, 255, 0.14); }
 
-.chat-area { flex: 1; display: flex; flex-direction: column; background: var(--bg-glass); border: 1px solid var(--border); border-radius: 20px; overflow: hidden; min-width: 0; }
-.chat-header { padding: 14px 20px; border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 12px; }
-.chat-header .avatar { width: 38px; height: 38px; }
-.chat-header h2 { font-size: 1rem; }
-.chat-header p { font-size: 0.72rem; color: var(--text-muted); }
-.chat-actions { margin-left: auto; display: flex; gap: 8px; }
+.chat-area { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-glass); backdrop-filter: blur(16px); border: 1px solid var(--border); border-radius: 20px; overflow: hidden; }
+.chat-header { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); background: linear-gradient(90deg, rgba(0, 255, 128, 0.07), rgba(0, 255, 128, 0) 65%); }
+.chat-header .avatar { width: 42px; height: 42px; font-size: 0.88rem; }
+.chat-quem { min-width: 0; flex: 1; }
+.chat-header h2 { font-size: 1rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-header p { margin-top: 3px; font-size: 0.72rem; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chat-actions { margin-left: auto; display: flex; gap: 8px; flex-shrink: 0; }
 
-.messages { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
-.message { max-width: 70%; padding: 10px 14px; border-radius: 14px; font-size: 0.86rem; line-height: 1.45; }
-.message.received { align-self: flex-start; background: rgba(255,255,255,0.05); border-bottom-left-radius: 4px; }
-.message.sent { align-self: flex-end; background: rgba(0, 255, 128, 0.14); border: 1px solid rgba(0, 255, 128, 0.3); border-bottom-right-radius: 4px; }
+.messages { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 22px 20px; background-image: radial-gradient(circle at 30% 0%, rgba(0, 255, 128, 0.05), transparent 45%); }
+.messages::-webkit-scrollbar { width: 6px; }
+.messages::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.12); border-radius: 20px; }
+
+/* Estado vazio do chat (nenhuma conversa aberta / sem histórico) */
+.chat-vazio { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 6px; max-width: 320px; padding: 20px; }
+.chat-vazio-icone { font-size: 1.9rem; opacity: 0.55; }
+.chat-vazio strong { font-size: 0.9rem; color: #fff; }
+.chat-vazio small { font-size: 0.74rem; line-height: 1.5; color: var(--text-muted); }
+
+/* Separador de dia (Hoje / Ontem / data) */
+.dia-separador { display: flex; justify-content: center; margin: 4px 0; }
+.dia-separador span { padding: 3px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.35); border: 1px solid var(--border); color: var(--text-muted); font-size: 0.62rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; }
+
+.message { max-width: 72%; padding: 10px 14px; border-radius: 16px; font-size: 0.86rem; line-height: 1.45; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18); }
+.message.received { align-self: flex-start; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.07); border-bottom-left-radius: 5px; }
+.message.sent { align-self: flex-end; background: linear-gradient(135deg, rgba(0, 255, 128, 0.2), rgba(0, 255, 128, 0.1)); border: 1px solid rgba(0, 255, 128, 0.32); border-bottom-right-radius: 5px; }
 .message p { word-break: break-word; }
-.message span { display: block; font-size: 0.62rem; color: var(--text-muted); margin-top: 5px; text-align: right; }
+.message span { display: block; margin-top: 5px; font-size: 0.6rem; color: var(--text-muted); text-align: right; }
 
 /* Reabertura do ticket com template aprovado (Wati: "Ticket has been expired") */
-.template-bar { padding: 10px 16px; border-top: 1px solid var(--border); display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.template-bar-titulo { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.5px; color: var(--text-muted); white-space: nowrap; }
+.template-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 16px; border-top: 1px solid var(--border); background: rgba(0, 0, 0, 0.2); transition: 0.25s; }
+.template-bar-titulo { font-size: 0.64rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); white-space: nowrap; }
 .template-bar select { flex: 1; min-width: 0; background: var(--bg-body); border: 1px solid var(--border); padding: 9px 12px; border-radius: 12px; color: #fff; font-size: 0.76rem; outline: none; font-family: var(--font); }
 .template-bar select:focus { border-color: var(--green); }
-.template-bar-dica { flex-basis: 100%; font-size: 0.66rem; line-height: 1.4; color: var(--text-muted); }
-.template-bar.alerta { background: rgba(0, 255, 128, 0.06); border-top-color: rgba(0, 255, 128, 0.45); }
+.template-bar-dica { flex-basis: 100%; font-size: 0.64rem; line-height: 1.4; color: var(--text-muted); opacity: 0.85; }
+.template-bar.alerta { background: rgba(0, 255, 128, 0.07); border-top-color: rgba(0, 255, 128, 0.45); box-shadow: inset 0 1px 0 rgba(0, 255, 128, 0.15); }
 .template-bar.alerta .template-bar-titulo { color: var(--green); }
 .btn-template { background: rgba(0, 255, 128, 0.1); color: var(--green); border: 1px solid rgba(0, 255, 128, 0.35); padding: 9px 14px; border-radius: 12px; font-weight: 700; font-size: 0.76rem; cursor: pointer; transition: 0.2s; white-space: nowrap; font-family: var(--font); }
 .btn-template:hover { background: var(--green); color: #000; }
 .btn-template:disabled { opacity: 0.5; cursor: not-allowed; }
 
-.input-area { padding: 12px 16px; border-top: 1px solid var(--border); display: flex; gap: 10px; }
-.input-area input { flex: 1; background: var(--bg-body); border: 1px solid var(--border); padding: 12px 18px; border-radius: 18px; color: #fff; outline: none; font-family: var(--font); }
-.input-area input:focus { border-color: var(--green); }
-.input-area > button { background: var(--green); border: none; width: 44px; height: 44px; border-radius: 50%; font-size: 1rem; cursor: pointer; color: #000; display: flex; justify-content: center; align-items: center; transition: 0.2s; }
-.input-area > button:hover { box-shadow: 0 0 15px var(--green-glow); }
+.input-area { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); background: rgba(0, 0, 0, 0.15); }
+.input-area input { flex: 1; background: var(--bg-body); border: 1px solid var(--border); padding: 12px 18px; border-radius: 20px; color: #fff; outline: none; font-family: var(--font); font-size: 0.88rem; transition: 0.2s; }
+.input-area input:focus { border-color: rgba(0, 255, 128, 0.5); box-shadow: 0 0 0 3px rgba(0, 255, 128, 0.08); }
+.input-area > button { background: var(--green); border: none; width: 44px; height: 44px; border-radius: 50%; font-size: 1rem; cursor: pointer; color: #000; display: flex; justify-content: center; align-items: center; flex-shrink: 0; transition: 0.2s; }
+.input-area > button:hover { box-shadow: 0 0 18px var(--green-glow); }
 .input-area > button:disabled { opacity: 0.5; cursor: not-allowed; }
 .input-area .btn-anexo { background: transparent; border: 1px solid var(--border); color: var(--text-muted); }
 .input-area .btn-anexo:hover,
@@ -531,11 +570,11 @@ tr:hover td { background: rgba(0, 255, 128, 0.03); }
 .validar-card.ignorado strong { color: #ffc107; }
 .validar-card.duplicado strong { color: #b98cff; }
 
-/* Consultar CPF (extrator) */
+/* Chips de telefone com botão de coletar (resultado da consulta de CNPJ) */
 .telefone-chip { display: inline-flex; align-items: center; gap: 6px; background: rgba(255,255,255,0.04); border: 1px solid var(--border); border-radius: 8px; padding: 4px 8px; margin: 2px 6px 2px 0; font-size: 0.85rem; color: #fff; }
 .telefone-chip .btn-mini { padding: 2px 6px; margin: 0; }
 
-/* Aviso de recurso que depende da máquina (extrator automático sem Chrome) */
+/* Aviso de recurso que depende da máquina (ex.: SpyHub sem Chrome) */
 .aviso-extrator {
     display: block;
     margin-top: 12px;
@@ -602,16 +641,33 @@ tr:hover td { background: rgba(0, 255, 128, 0.03); }
 }
 
 @media (max-width: 980px) {
-    body { height: auto; min-height: 100vh; overflow: auto; }
+    /* O fundo animado (.aurora-bg) passa da tela de propósito; sem isso o
+       celular ganha uma barra de rolagem horizontal. */
+    body { height: auto; min-height: 100vh; overflow-x: hidden; overflow-y: auto; }
     .app-container { width: 100%; height: auto; min-height: 100vh; }
     header.top { flex-wrap: wrap; row-gap: 8px; }
     .top-nav { order: 3; width: 100%; justify-content: center; flex-wrap: wrap; }
     .conversas-layout { flex-direction: column; height: auto; }
-    .painel-contatos { width: 100%; max-height: 340px; }
-    .chat-area { min-height: 460px; }
+    .painel-contatos { width: 100%; max-height: 360px; }
+    .contact-item { align-items: center; }
+    .chat-area { min-height: 480px; }
+    .chat-header h2 { font-size: 0.95rem; }
     .listas-grid { grid-template-columns: 1fr; }
     .section-title { align-items: flex-start; }
     .ficha-drawer { max-width: 100%; }
     .bento-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+@media (max-width: 560px) {
+    .conversas-cabecalho { gap: 8px; }
+    .conversas-cabecalho .chat-actions { width: 100%; flex-wrap: wrap; }
+    .filtros button { font-size: 0.68rem; }
+    .messages { padding: 16px 14px; }
+    .message { max-width: 86%; }
+    .chat-header { padding: 12px 14px; gap: 10px; }
+    .chat-header .avatar { width: 36px; height: 36px; font-size: 0.78rem; }
+    .chat-actions .btn-mini { padding: 7px 10px; font-size: 0.72rem; }
+    .input-area { padding: 10px 12px; }
+    .input-area > button { width: 42px; height: 42px; }
 }
 

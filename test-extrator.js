@@ -199,7 +199,9 @@ const existeOriginal = fs.existsSync;
 
     console.log('OK - extrator: validação de entrada (CPF ausente e limite de 25)');
 
-    /* ---------- integração: aviso no painel e resposta da API ---------- */
+    /* ---------- integração: o painel não expõe mais a consulta de CPF ----------
+       A tela "Consultar CPF" saiu do admin (ficou só a consulta de CNPJ). O
+       extrator automático continua disponível pelo CLI e pela rota da API. */
 
     const raiz = __dirname;
     const html = fs.readFileSync(path.join(raiz, 'index.html'), 'utf8');
@@ -207,28 +209,26 @@ const existeOriginal = fs.existsSync;
     const servidor = fs.readFileSync(path.join(raiz, 'index.js'), 'utf8');
     const estilos = fs.readFileSync(path.join(raiz, 'style.css'), 'utf8');
 
-    assert.ok(html.includes('id="extrator-aviso"'), 'aviso na tela Consultar CPF');
-    assert.ok(html.includes('id="btn-consultar-cpfs"'), 'botão de consultar tem id para ser desabilitado');
-    assert.ok(html.includes('onclick="copiarComandoExtrator()"'), 'botão Copiar comando');
-    assert.ok(html.includes('node extrator.js testar cpfs.txt'), 'comando do script local no HTML');
-    assert.ok(html.includes('class="aviso-extrator oculto"'), 'avisos começam ocultos');
-
-    ['verificarExtratorPainel', 'renderizarAvisoExtrator', 'copiarComandoExtrator'].forEach((nome) => {
-        assert.ok(new RegExp('function ' + nome + '\\(').test(painel), 'app.js define ' + nome);
+    ['id="extrator-aviso"', 'id="btn-consultar-cpfs"', 'id="extrator-texto"', 'id="view-extrator"'].forEach((marca) => {
+        assert.ok(!html.includes(marca), 'index.html sem ' + marca);
     });
-    assert.ok(painel.includes("const COMANDO_EXTRATOR = 'node extrator.js testar cpfs.txt'"), 'comando centralizado no app.js');
-    assert.ok(
-        painel.indexOf('extratorSituacao.navegador === false') >= 0,
-        'consultar/levar verificam o aviso de sem Chrome'
-    );
+    ['consultarCpfsExtrator', 'copiarComandoExtrator', 'renderizarAvisoExtrator', 'verificarExtratorPainel',
+        'limparExtrator', 'baixarExtrator'].forEach((nome) => {
+        assert.ok(!new RegExp('function ' + nome + '\\(').test(painel), 'app.js sem a função ' + nome);
+    });
+    assert.ok(!painel.includes('COMANDO_EXTRATOR'), 'o comando local saiu do painel');
+
+    assert.ok(html.includes('id="view-cnpj"'), 'tela Consultar CNPJ continua no painel');
+    assert.ok(estilos.includes('.aviso-extrator'), 'estilo do aviso de sem Chrome (usado pelo SpyHub)');
 
     assert.ok(servidor.includes("codigo: 'sem-chrome'"), 'API devolve codigo sem-chrome');
     assert.ok(servidor.includes('res.status(503).json({'), 'API responde 503 quando não há Chrome');
+    assert.ok(
+        servidor.includes("app.post('/api/extrator/consultar', exigirAdmin"),
+        'rota /api/extrator/consultar continua exigindo admin (usada pelo CLI)'
+    );
 
-    assert.ok(estilos.includes('.aviso-extrator'), 'estilo do aviso de sem Chrome');
-    assert.ok(estilos.includes('.aviso-extrator code'), 'estilo do comando no aviso');
-
-    console.log('OK - integração: aviso no painel, resposta 503 e CSS');
+    console.log('OK - integração: tela de CPF removida do painel, rota e CLI mantidos');
     console.log('');
     console.log('Todos os testes do extrator automático passaram.');
 })().catch((erro) => {

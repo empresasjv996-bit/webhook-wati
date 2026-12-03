@@ -125,7 +125,7 @@ function irPara(view) {
         canais: 'Canais',
         logs: 'Logs',
         auditoria: 'Auditoria',
-        extrator: 'Consultar CPF',
+        cnpj: 'Consultar CNPJ',
         spyhub: 'Verificação SpyHub',
         usuarios: 'Usuários'
     };
@@ -159,9 +159,7 @@ function irPara(view) {
 
     if (view === 'inicio') carregarDashboard();
     if (view === 'conversas') { carregarVendedoresConversas(); carregarConversas(true); }
-    if (view === 'clientes') carregarTabelaClientes();
     if (view === 'listas') carregarListas();
-    if (view === 'extrator') verificarExtratorPainel(true);
     if (view === 'spyhub') verificarSpyhubStatus(true);
     if (view === 'canais') { carregarCanais(); carregarWebhook(); }
     if (view === 'campanhas') { carregarVendedoresCampanha(); carregarListasCampanha(); carregarCampanhas(); alterarCanalCampanha(); }
@@ -175,7 +173,6 @@ function irPara(view) {
 }
 
 function irParaConversas() { irPara('conversas'); }
-function mostrarClientes() { irPara('clientes'); }
 function mostrarListas() { irPara('listas'); }
 function mostrarInicio() { irPara('inicio'); }
 
@@ -387,7 +384,6 @@ async function limparDadosDoPainel() {
         carregarVendedoresConversas();
         carregarConversas();
         carregarDashboard();
-        if (typeof carregarTabelaClientes === 'function') carregarTabelaClientes();
         if (typeof carregarListas === 'function') carregarListas();
         if (typeof carregarCampanhas === 'function') carregarCampanhas();
     } catch (erro) {
@@ -488,6 +484,13 @@ function renderizarConversas() {
         if (aberto) contatos.unshift(aberto);
     }
 
+    // Cabeçalho da lista: nome da fila + quantos contatos estão nela.
+    const tituloFila = $('lista-titulo-fila');
+    if (tituloFila) tituloFila.textContent = filtroStatus === 'ativa' ? 'Conversa ativa' : 'Aguardando resposta';
+
+    const totalFila = $('lista-total-fila');
+    if (totalFila) totalFila.textContent = String(contatos.length);
+
     if (!contatos.length) {
         const aviso = filtroVendedorConversas
             ? 'Nenhuma conversa desse colaborador nesta fila.'
@@ -506,16 +509,19 @@ function renderizarConversas() {
         // Fixado = está aberto no chat, mas é da outra fila
         const fixado = !naFila.has(cliente.telefone);
         const etiqueta = fixado ? 'aberto' : (respondeu ? 'respondeu' : 'aguardando');
+        const classeEtiqueta = fixado ? ' aberto' : (respondeu ? ' ativa' : '');
 
         item.onclick = () => abrirConversa(cliente.telefone);
         item.innerHTML = `
-            <div class="avatar">${escaparHtml(iniciais(cliente.nome))}</div>
+            <div class="avatar${estaAtivo ? ' avatar-ativo' : ''}">${escaparHtml(iniciais(cliente.nome))}</div>
             <div class="contact-info">
-                <h4>${escaparHtml(cliente.nome || 'Sem nome')}</h4>
+                <div class="contact-linha">
+                    <h4>${escaparHtml(cliente.nome || 'Sem nome')}</h4>
+                    <span class="tag-fila${classeEtiqueta}">${etiqueta}</span>
+                </div>
                 <p>${escaparHtml(cliente.mensagem || 'Sem mensagem')}</p>
                 <small class="contact-owner">👤 ${escaparHtml(cliente.vendedor_nome || cliente.vendedor_email || 'Sem vendedor')}</small>
             </div>
-            <span class="tag-fila${fixado ? ' aberto' : (respondeu ? ' ativa' : '')}">${etiqueta}</span>
         `;
         lista.appendChild(item);
     });
@@ -614,7 +620,35 @@ function limparChat() {
     const avatar = $('chat-avatar');
     if (avatar) avatar.textContent = '?';
     const area = $('messages');
-    if (area) area.innerHTML = '<p class="vazio">Nenhuma mensagem por aqui.</p>';
+    if (area) {
+        area.innerHTML = '<div class="vazio chat-vazio">'
+            + '<span class="chat-vazio-icone" aria-hidden="true">💬</span>'
+            + '<strong>Nenhuma conversa aberta</strong>'
+            + '<small>Escolha um contato na lista ao lado para ver o histórico e responder.</small>'
+            + '</div>';
+    }
+}
+
+/* Rótulo do dia que abre cada bloco de mensagens: Hoje, Ontem ou a data. */
+function rotuloDoDia(valor) {
+    const data = new Date(valor);
+    if (!valor || isNaN(data.getTime())) return '';
+
+    const soODia = (referencia) => new Date(referencia.getFullYear(), referencia.getMonth(), referencia.getDate()).getTime();
+    const diferenca = Math.round((soODia(new Date()) - soODia(data)) / 86400000);
+
+    if (diferenca === 0) return 'Hoje';
+    if (diferenca === 1) return 'Ontem';
+
+    return data.toLocaleDateString('pt-BR');
+}
+
+/* Separador de dia no chat (só entra quando o dia muda). */
+function separadorDoDia(rotulo) {
+    const bloco = document.createElement('div');
+    bloco.className = 'dia-separador';
+    bloco.innerHTML = '<span>' + escaparHtml(rotulo) + '</span>';
+    return bloco;
 }
 
 async function abrirConversa(telefone) {
@@ -653,11 +687,23 @@ async function carregarMensagens(telefone) {
         area.innerHTML = '';
 
         if (!mensagens.length) {
-            area.innerHTML = '<p class="vazio">Nenhuma mensagem registrada ainda.</p>';
+            area.innerHTML = '<div class="vazio chat-vazio">'
+                + '<span class="chat-vazio-icone" aria-hidden="true">🗒️</span>'
+                + '<strong>Sem histórico ainda</strong>'
+                + '<small>Quando a primeira mensagem chegar, ela aparece aqui.</small>'
+                + '</div>';
             return;
         }
 
+        let diaAnterior = '';
+
         mensagens.forEach((msg) => {
+            const dia = rotuloDoDia(msg.criado_em);
+            if (dia && dia !== diaAnterior) {
+                area.appendChild(separadorDoDia(dia));
+                diaAnterior = dia;
+            }
+
             const bolha = document.createElement('div');
             bolha.className = 'message ' + (msg.direcao === 'enviada' ? 'sent' : 'received');
             const legenda = [rotuloAutor(msg), formatarData(msg.criado_em)].filter(Boolean).join(' · ');
@@ -681,6 +727,12 @@ function adicionarMensagemNaTela(direcao, texto, autor) {
 
     const vazio = area.querySelector('.vazio');
     if (vazio) vazio.remove();
+
+    // Primeira mensagem do dia abre um separador novo no chat.
+    const rotulo = rotuloDoDia(new Date().toISOString());
+    const separadores = area.querySelectorAll('.dia-separador');
+    const ultimoRotulo = separadores.length ? separadores[separadores.length - 1].textContent.trim() : '';
+    if (rotulo && rotulo !== ultimoRotulo) area.appendChild(separadorDoDia(rotulo));
 
     const bolha = document.createElement('div');
     bolha.className = 'message ' + (direcao === 'enviada' ? 'sent' : 'received');
@@ -984,64 +1036,12 @@ async function finalizarAtendimento() {
 }
 
 /* ---------------------------------------------------------
-   CLIENTES (tabela) E PESQUISA
+   CLIENTES (pesquisa usada pela lista de conversas)
    --------------------------------------------------------- */
 function pesquisarClientes(valor) {
     buscaAtual = (valor || '').trim();
     clearTimeout(timerBusca);
-    timerBusca = setTimeout(() => {
-        carregarConversas(true);
-        const viewClientes = $('view-clientes');
-        if (viewClientes && !viewClientes.classList.contains('oculto')) carregarTabelaClientes();
-    }, 350);
-}
-
-async function carregarTabelaClientes() {
-    const corpo = $('tabela-clientes');
-    if (!corpo) return;
-
-    try {
-        const parametros = new URLSearchParams({ status: 'todos', busca: buscaAtual, limite: 200 });
-        const resposta = await fetch('/api/clientes?' + parametros.toString());
-        if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
-
-        const clientes = await resposta.json();
-        corpo.innerHTML = '';
-
-        if (!clientes.length) {
-            corpo.innerHTML = '<tr><td colspan="6" class="vazio">Nenhum cliente encontrado.</td></tr>';
-            return;
-        }
-
-        clientes.forEach((cliente) => {
-            const linha = document.createElement('tr');
-            linha.innerHTML = `
-                <td>${escaparHtml(cliente.nome || '-')}</td>
-                <td>${escaparHtml(formatarTelefone(cliente.telefone))}</td>
-                <td>${escaparHtml(cliente.mensagem || '-')}</td>
-                <td>${escaparHtml(cliente.vendedor_nome || '—')}</td>
-                <td>${escaparHtml(formatarData(cliente.criado_em))}</td>
-                <td>
-                    <div class="actions-cell">
-                        <button class="btn-mini" data-acao="ficha">📋 Ficha</button>
-                        <button class="btn-mini" data-acao="conversa">💬 Conversa</button>
-                    </div>
-                </td>
-            `;
-
-            const botoes = linha.querySelectorAll('button');
-            botoes[0].onclick = () => abrirFicha(cliente.telefone);
-            botoes[1].onclick = () => {
-                irPara('conversas');
-                abrirConversa(cliente.telefone);
-            };
-
-            corpo.appendChild(linha);
-        });
-    } catch (erro) {
-        console.error('Erro ao carregar clientes:', erro);
-        corpo.innerHTML = '<tr><td colspan="6" class="vazio">Erro ao buscar clientes no servidor.</td></tr>';
-    }
+    timerBusca = setTimeout(() => carregarConversas(true), 350);
 }
 
 /* FIM PARTE 6 */
@@ -2105,401 +2105,11 @@ async function verificarNumerosLista() {
 }
 
 /* ---------------------------------------------------------
-   CONSULTAR CPF (EXTRATOR)
-   Envia CPFs ao extratorgov.online (via API do painel) e
-   devolve nome + telefone(s) de cada um.
+   TELEFONES COLETADOS NA CONSULTA DE CNPJ
+   Ficam prontos para copiar ou levar para a importação.
    --------------------------------------------------------- */
-let extratorResultado = { resumo: null, resultados: [] };
 let telefonesColetados = [];
 
-/* Comando que o painel mostra quando o servidor não tem Chrome: o extrator
-   roda aqui na máquina e o resultado entra pelo botão ↪ Usar na importação. */
-const COMANDO_EXTRATOR = 'node extrator.js testar cpfs.txt';
-
-/* Situação do extrator automático no servidor:
-   navegador null = ainda não verificado, true = tem Chrome, false = sem Chrome. */
-let extratorSituacao = { conhecido: false, navegador: null, motivo: '', chrome: false };
-
-/* Extrai CPFs (11 dígitos) de um texto colado, sem repetir. */
-function cpfsDeTexto(texto) {
-    const achados = String(texto || '')
-        .replace(/﻿/g, '')
-        .match(/\d{3}\.?\d{3}\.?\d{3}-?\d{2}/g) || [];
-
-    const cpfs = [];
-    const vistos = new Set();
-
-    achados.forEach((achado) => {
-        const digitos = apenasNumeros(achado);
-        if (digitos.length !== 11 || vistos.has(digitos)) return;
-        vistos.add(digitos);
-        cpfs.push(digitos);
-    });
-
-    return cpfs;
-}
-
-function entradasCpfs() {
-    const caixa = $('extrator-texto');
-    if (!caixa) return [];
-    return cpfsDeTexto(caixa.value);
-}
-
-function carregarArquivoCpfs(input) {
-    const arquivo = input && input.files && input.files[0];
-    const caixa = $('extrator-texto');
-    const progresso = $('extrator-progresso');
-
-    if (!arquivo) return;
-
-    if (arquivo.size > 2 * 1024 * 1024) {
-        toast('Arquivo muito grande (máximo 2 MB). Divida a lista em partes.', 'erro');
-        if (input) input.value = '';
-        return;
-    }
-
-    const leitor = new FileReader();
-
-    leitor.onload = () => {
-        const cpfs = cpfsDeTexto(leitor.result);
-
-        if (!cpfs.length) {
-            toast('Nenhum CPF encontrado em ' + arquivo.name + '.', 'erro');
-            if (input) input.value = '';
-            return;
-        }
-
-        const atuais = caixa
-            ? String(caixa.value || '').split(/\r?\n/).map((linha) => linha.trim()).filter(Boolean)
-            : [];
-
-        const existentes = new Set(atuais.map((linha) => apenasNumeros(linha).slice(0, 11)));
-        const novas = cpfs.filter((cpf) => !existentes.has(cpf));
-
-        if (caixa) caixa.value = atuais.concat(novas).join('\n');
-
-        const partes = [cpfs.length + ' CPF(s) lido(s) de ' + arquivo.name];
-        if (novas.length < cpfs.length) partes.push((cpfs.length - novas.length) + ' já estava(m) na caixa');
-        if (progresso) progresso.textContent = partes.join(' · ') + '. Clique em "Consultar CPFs".';
-        toast(partes.join(' · ') + '.');
-        if (input) input.value = '';
-    };
-
-    leitor.onerror = () => {
-        toast('Não foi possível ler o arquivo.', 'erro');
-        if (input) input.value = '';
-    };
-
-    leitor.readAsText(arquivo, 'UTF-8');
-}
-
-function formatarCpfPainel(cpf) {
-    const digitos = apenasNumeros(cpf);
-    if (digitos.length !== 11) return cpf;
-    return digitos.slice(0, 3) + '.' + digitos.slice(3, 6) + '.' + digitos.slice(6, 9) + '-' + digitos.slice(9);
-}
-
-function cartaoValidacao(valor, rotulo, classe) {
-    return '<div class="validar-card ' + (classe || '') + '"><strong>' + valor + '</strong><span>' + rotulo + '</span></div>';
-}
-
-function renderizarExtrator() {
-    const resultados = extratorResultado.resultados || [];
-    const resumo = extratorResultado.resumo || {};
-    const caixa = $('extrator-resumo');
-    const corpo = $('tabela-extrator');
-
-    if (caixa) {
-        caixa.innerHTML = [
-            cartaoValidacao(resumo.comTelefone || 0, 'com telefone', 'ok'),
-            cartaoValidacao(resumo.semRetorno || 0, 'sem retorno', 'invalido'),
-            cartaoValidacao(resumo.total || 0, 'consultados', 'completado')
-        ].join('');
-    }
-
-    if (!corpo) return;
-
-    if (!resultados.length) {
-        corpo.innerHTML = '<tr><td colspan="4" class="vazio">Nenhum CPF consultado.</td></tr>';
-        return;
-    }
-
-    corpo.innerHTML = resultados.map((item) => {
-        const rotulo = item.status === 'ok' ? 'com telefone' : 'sem retorno';
-        const classe = item.status === 'ok' ? 'status-vendido' : 'status-nao-quis';
-
-        const celulasTelefone = item.telefones && item.telefones.length
-            ? item.telefones.map((telefone) =>
-                '<span class="telefone-chip">' + escaparHtml(telefone.formatado || telefone.wati) +
-                ' <button class="btn-mini" type="button" onclick="copiarTelefoneUnico(\'' + (telefone.wati || '') + '\')">📋</button></span>'
-            ).join(' ')
-            : (item.message ? '<small>' + escaparHtml(item.message) + '</small>' : '-');
-
-        return '<tr>' +
-            '<td>' + formatarCpfPainel(item.cpf) + '</td>' +
-            '<td><span class="status-badge ' + classe + '">' + rotulo + '</span></td>' +
-            '<td>' + escaparHtml(item.nome || '-') + '</td>' +
-            '<td>' + celulasTelefone + '</td>' +
-            '</tr>';
-    }).join('');
-}
-
-async function copiarTelefoneUnico(wati) {
-    if (!wati) return;
-
-    try {
-        await navigator.clipboard.writeText(wati);
-        toast(wati + ' copiado.');
-    } catch (falha) {
-        toast('Não consegui copiar.', 'erro');
-    }
-}
-
-/* Pergunta ao servidor se ele consegue abrir o Chrome do extrator.
-   No Render não tem navegador: então o painel mostra o caminho local
-   (script + colar o resultado) em vez de devolver "sem retorno" por CPF. */
-async function verificarExtratorPainel(forcar) {
-    if (extratorSituacao.conhecido && !forcar) return extratorSituacao;
-
-    try {
-        const resposta = await fetch('/api/extrator/status');
-        const situacao = await resposta.json().catch(() => ({}));
-
-        if (resposta.ok) {
-            extratorSituacao = {
-                conhecido: true,
-                navegador: situacao.navegador !== false,
-                motivo: situacao.motivo || '',
-                chrome: Boolean(situacao.chrome)
-            };
-        }
-    } catch (erro) {
-        /* sem status: segue para a consulta normal e deixa o servidor responder */
-    }
-
-    renderizarAvisoExtrator();
-    return extratorSituacao;
-}
-
-/* Mostra/oculta o aviso de "sem Chrome" e desabilita o botão de consultar. */
-function renderizarAvisoExtrator() {
-    const bloqueado = extratorSituacao.navegador === false;
-
-    const aviso = $('extrator-aviso');
-    if (aviso) aviso.classList.toggle('oculto', !bloqueado);
-
-    const botao = $('btn-consultar-cpfs');
-    if (botao) {
-        botao.disabled = bloqueado;
-        botao.title = bloqueado
-            ? 'A consulta automática precisa do Chrome na máquina onde o servidor roda. Use o script local.'
-            : '';
-    }
-
-    if (bloqueado) {
-        const status = $('extrator-status');
-        if (status && !status.textContent) {
-            status.textContent = 'Consulta automática indisponível neste servidor (sem Chrome). '
-                + 'Use o script local: ' + COMANDO_EXTRATOR;
-        }
-    }
-}
-
-async function copiarComandoExtrator() {
-    try {
-        await navigator.clipboard.writeText(COMANDO_EXTRATOR);
-        toast('Comando copiado: ' + COMANDO_EXTRATOR);
-    } catch (falha) {
-        toast('Comando: ' + COMANDO_EXTRATOR);
-    }
-}
-
-async function consultarCpfsExtrator() {
-    const cpfs = entradasCpfs();
-
-    if (!cpfs.length) { toast('Cole pelo menos um CPF (11 dígitos) para consultar.', 'erro'); return; }
-    if (cpfs.length > 25) { toast('Máximo de 25 CPFs por consulta (você colou ' + cpfs.length + ').', 'erro'); return; }
-
-    const progresso = $('extrator-progresso');
-    const status = $('extrator-status');
-    const botao = document.querySelector('button[onclick="consultarCpfsExtrator()"]');
-
-    /* Servidor sem Chrome: não adianta consultar — orienta o script local. */
-    await verificarExtratorPainel();
-
-    if (extratorSituacao.navegador === false) {
-        const aviso = 'Consulta automática indisponível neste servidor (sem Chrome). '
-            + 'Baixe os CPFs, rode "' + COMANDO_EXTRATOR + '" no seu computador e clique em ↪ Usar na importação.';
-
-        if (status) status.textContent = aviso;
-        if (progresso) progresso.textContent = '';
-        toast('Servidor sem Chrome: use o script local e mande o resultado para a importação de listas.', 'erro');
-        return;
-    }
-
-    if (botao) botao.disabled = true;
-    if (status) status.textContent = '';
-    if (progresso) progresso.textContent = 'Consultando ' + cpfs.length + ' CPF(s) no extrator... (~1 minuto por CPF)';
-
-    /* Mostra o progresso real da fila (a consulta roda um CPF por vez). */
-    const relogio = setInterval(async () => {
-        try {
-            const respostaStatus = await fetch('/api/extrator/status');
-            const situacao = await respostaStatus.json().catch(() => ({}));
-
-            if (situacao.progresso && situacao.progresso.total) {
-                const passos = situacao.progresso;
-                const texto = 'Consultando ' + passos.atual + '/' + passos.total + ' CPF(s)' +
-                    (passos.cpf ? ' · atual: ' + formatarCpfPainel(passos.cpf) : '') +
-                    ' · (~1 minuto por CPF)';
-                if (progresso) progresso.textContent = texto;
-            }
-        } catch (erro) { /* sem status: segue */ }
-    }, 5000);
-
-    try {
-        const resposta = await fetch('/api/extrator/consultar', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ cpfs })
-        });
-
-        const retorno = await resposta.json().catch(() => ({}));
-        if (!resposta.ok || !retorno.success) {
-            const erro = new Error(retorno.message || ('HTTP ' + resposta.status));
-            erro.codigo = retorno.codigo || '';
-            throw erro;
-        }
-
-        extratorResultado = { resumo: retorno.resumo || {}, resultados: retorno.resultados || [] };
-        renderizarExtrator();
-
-        const resumo = extratorResultado.resumo;
-        const partes = [
-            (resumo.comTelefone || 0) + ' com telefone',
-            (resumo.semRetorno || 0) + ' sem retorno'
-        ];
-
-        if (progresso) progresso.textContent = partes.join(' · ') + '.';
-        toast(partes.join(' · '), resumo.semRetorno ? 'erro' : undefined);
-    } catch (erro) {
-        /* O servidor confirmou que não tem Chrome: guarda a situação para o
-           aviso continuar visível nas próximas visitas à tela. */
-        if (erro.codigo === 'sem-chrome') {
-            extratorSituacao = { conhecido: true, navegador: false, motivo: 'sem-chrome', chrome: false };
-            renderizarAvisoExtrator();
-        }
-
-        if (progresso) progresso.textContent = erro.message || 'Não foi possível consultar os CPFs.';
-        toast(erro.message || 'Não foi possível consultar os CPFs.', 'erro');
-    } finally {
-        clearInterval(relogio);
-        if (botao) botao.disabled = extratorSituacao.navegador === false;
-    }
-}
-
-function telefonesDoExtrator() {
-    const telefones = [];
-
-    (extratorResultado.resultados || []).forEach((item) => {
-        (item.telefones || []).forEach((telefone) => {
-            if (telefone.wati && !telefones.includes(telefone.wati)) telefones.push(telefone.wati);
-        });
-    });
-
-    return telefones;
-}
-
-function baixarExtrator() {
-    const resultados = (extratorResultado.resultados || []).filter((item) => item.status === 'ok');
-    if (!resultados.length) { toast('Nenhum resultado com telefone para baixar.', 'erro'); return; }
-
-    const linhas = ['cpf;nome;telefones_wati;telefones_formatados'];
-
-    resultados.forEach((item) => {
-        linhas.push([
-            formatarCpfPainel(item.cpf),
-            item.nome,
-            (item.telefones || []).map((telefone) => telefone.wati).join(' '),
-            (item.telefones || []).map((telefone) => telefone.formatado).join(' ')
-        ].map((valor) => String(valor == null ? '' : valor).replace(/;/g, ',')).join(';'));
-    });
-
-    const blob = new Blob(['﻿' + linhas.join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    const carimbo = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
-
-    link.href = url;
-    link.download = 'extrator-cpf-' + carimbo + '.csv';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    toast(resultados.length + ' CPF(s) no .csv.');
-}
-
-async function copiarTelefonesExtrator() {
-    const telefones = telefonesDoExtrator();
-    if (!telefones.length) { toast('Nenhum telefone para copiar. Consulte os CPFs primeiro.', 'erro'); return; }
-
-    const texto = telefones.join('\n');
-
-    try {
-        await navigator.clipboard.writeText(texto);
-        toast(telefones.length + ' telefone(s) copiado(s) no formato Wati.');
-    } catch (falha) {
-        const area = document.createElement('textarea');
-        area.value = texto;
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand('copy');
-        document.body.removeChild(area);
-        toast(telefones.length + ' telefone(s) copiado(s).');
-    }
-}
-
-function usarExtratorNaLista() {
-    const telefones = telefonesDoExtrator();
-    if (!telefones.length) { toast('Nenhum telefone para importar.', 'erro'); return; }
-
-    const caixa = $('lista-texto');
-    if (caixa) caixa.value = ['telefone'].concat(telefones).join('\n');
-
-    irPara('listas');
-    analisarLista();
-    abrirImportacaoLista();
-    toast(telefones.length + ' telefone(s) levado(s) para a importação de listas.');
-}
-
-function limparExtrator() {
-    ['extrator-texto'].forEach((id) => {
-        const campo = $(id);
-        if (campo) campo.value = '';
-    });
-
-    const arquivo = $('extrator-arquivo');
-    if (arquivo) arquivo.value = '';
-
-    const progresso = $('extrator-progresso');
-    if (progresso) progresso.textContent = '';
-
-    const status = $('extrator-status');
-    if (status) status.textContent = '';
-
-    const cnpjTexto = $('cnpj-texto');
-    if (cnpjTexto) cnpjTexto.value = '';
-
-    const cnpjProgresso = $('cnpj-progresso');
-    if (cnpjProgresso) cnpjProgresso.textContent = '';
-
-    consultaCnpj = [];
-    renderizarCnpjValidacao();
-
-    extratorResultado = { resumo: null, resultados: [] };
-    renderizarExtrator();
-}
 
 /* ---------------------------------------------------------
    VERIFICAÇÃO SPYHUB (CPF x 4 finais do telefone)
@@ -2972,6 +2582,18 @@ function adicionarColetado(wati, formatado) {
    é da empresa. Nada é gravado no banco.
    --------------------------------------------------------- */
 let consultaCnpj = [];
+
+/* Limpa a consulta de CNPJ: caixa de texto, progresso e tabela de resultado. */
+function limparConsultaCnpj() {
+    const texto = $('cnpj-texto');
+    if (texto) texto.value = '';
+
+    const progresso = $('cnpj-progresso');
+    if (progresso) progresso.textContent = '';
+
+    consultaCnpj = [];
+    renderizarCnpjValidacao();
+}
 
 async function consultarCnpjsValidacao() {
     const caixa = $('cnpj-texto');
@@ -3484,8 +3106,6 @@ function conectarSSE() {
 
     // Lead novo direcionado para um vendedor (campanhas)
     sse.addEventListener('clientes', () => {
-        const painel = $('view-clientes');
-        if (painel && !painel.classList.contains('oculto')) carregarTabelaClientes();
         carregarDashboard();
     });
 
