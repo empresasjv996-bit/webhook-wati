@@ -145,9 +145,27 @@ assert.strictEqual(
     }),
     true
 );
-// "Origin: null" (iframe sandbox / página local) continua recusado
+// "Origin: null" sem marca de same-origin (iframe sandbox / página local): recusa
 assert.strictEqual(seguranca.origemPermitida({ method: 'POST', headers: { origin: 'null', host } }), false);
-testes += 6;
+// WebView de app / proxy de antivírus manda "Origin: null" mas o navegador
+// classifica a requisição como same-origin: é a nossa própria página
+assert.strictEqual(
+    seguranca.origemPermitida({ method: 'POST', headers: { origin: 'null', host, 'sec-fetch-site': 'same-origin' } }),
+    true
+);
+assert.strictEqual(
+    seguranca.origemPermitida({ method: 'POST', headers: { origin: 'NULL', host, 'sec-fetch-site': 'same-origin' } }),
+    true
+);
+assert.strictEqual(
+    seguranca.origemPermitida({ method: 'POST', headers: { origin: 'null', host, 'sec-fetch-site': 'cross-site' } }),
+    false
+);
+assert.strictEqual(
+    seguranca.origemPermitida({ method: 'POST', headers: { origin: 'null', host, 'sec-fetch-site': 'same-site' } }),
+    false
+);
+testes += 10;
 
 // --- diagnóstico da recusa ----------------------------------------------
 const detalhe = seguranca.descreverOrigem({

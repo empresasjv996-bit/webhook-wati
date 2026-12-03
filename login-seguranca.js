@@ -307,15 +307,25 @@ function origemPermitida(req) {
     const fetchSite = String(cabecalhos['sec-fetch-site'] || '').toLowerCase();
     if (fetchSite === 'cross-site') return false;
 
-    const origem = cabecalhos.origin;
+    const origem = String(cabecalhos.origin || '').trim();
     if (!origem) return true;
+
+    /* `Origin: null` com Sec-Fetch-Site same-origin é o que aparece quando a
+       página roda num contexto de origem opaca - WebView de app (WhatsApp,
+       Instagram, Facebook), extensão que reescreve cabeçalho ou antivírus com
+       proxy HTTPS. O Sec-Fetch-Site é calculado pelo navegador e o JavaScript
+       da página não consegue forjar, então ele ainda diz a verdade: a
+       requisição saiu da nossa própria página. Site invasor chega como
+       cross-site (barrado acima) e iframe em sandbox também vira cross-site,
+       por isso liberar só esse par não abre CSRF. */
+    if (origem.toLowerCase() === 'null') return fetchSite === 'same-origin';
 
     try {
         const alvo = new URL(origem);
         const hostDaOrigem = String(alvo.hostname || '').toLowerCase();
         return Boolean(hostDaOrigem) && hostsConhecidos(req).has(hostDaOrigem);
     } catch (erro) {
-        return false;   // "Origin: null" ou valor inválido
+        return false;   // Origin com valor inválido
     }
 }
 

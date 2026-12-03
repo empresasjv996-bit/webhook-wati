@@ -28,6 +28,8 @@ Produção: `https://webhook-wati.onrender.com`
   `RENDER_EXTERNAL_URL` do ambiente; assim domínio próprio e preview do Render
   funcionam. Quando recusa, o 403 volta com `detalhe` (Origin, Host, hosts
   aceitos) e o painel mostra isso na mensagem + `console.warn` no servidor.
+  `Origin: null` só passa junto com `Sec-Fetch-Site: same-origin` (WebView de
+  app/proxy de antivírus); sem essa marca continua recusado.
   Admin padrão em ambiente novo: `admin@qgcteam.com` / `123456` (trocar).
 
 ## 2. Comandos
