@@ -69,6 +69,10 @@ do processo e **desaparecem ao reiniciar**. Consequências práticas:
 | `colaborador.js` / `.html` | painel do colaborador |
 | `test-*.js` | um script por assunto, rodados pelo `npm test` |
 
+Documentos de apoio: `SEGURANCA.md` (variáveis e travas), `TROCA-CONTA-WATI.md`
+(trocar a conta/número da Wati em produção), `CONTINUAR.md` / `HANDOFF-CLINE.md`
+(estado do projeto).
+
 ## 5. Convenções de código
 
 - Identificadores, comentários, mensagens de erro e textos de tela em **português**.
