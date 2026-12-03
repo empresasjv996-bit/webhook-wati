@@ -61,6 +61,118 @@ consultar cada CPF nos módulos do SpyHub (`/search/tracker`, `/search/cpf-top`,
 `npm test` inclui `test-spyhub-parser.js` e todos os testes do SpyHub passam (`OK - ...` até
 "Todos os testes do SpyHub passaram.").
 
+### Mapa dos módulos do painel (26/11) — troca automática quando a cota estoura
+
+`node spyhub.js mapear` (novo, 0 crédito) lê o **menu** do SpyHub, visita cada módulo e grava
+`spyhub-modulos.json` (gitignored):
+
+- resultado real de 26/11 (remapeado, 0 crédito): **7 módulos** — `Consulta Tracker`,
+  `Consulta CPF TOP`, `Consulta Localize` (`/search/localize`), `Consulta Completa`
+  (`/search/completa`) e `Consulta CADSUS` (`/search/cadsus`) aceitam CPF; `Consulta P.Física PRO`
+  (`/search/avancada-pro`, campos `nome/ano/mes/cidade`) e `Consulta P.Física` (`/search/avancada`,
+  campos `nome/nascimento/cidade`) são **só nome**; os outros links (`/datasheets`, `/account`,
+  `/history`, `/uptime`) não são consulta;
+- **selo corrigido (26/11):** a primeira passada gravou `3/12` em todos os módulos, mas `3/12` era a
+  **data do relógio do painel** (`03/12/2026 00:24`): `quotasDoTexto` aceitava `03/12` como cota.
+  Agora qualquer `x/y` seguido de `/ano` (dd/mm/aaaa) é descartado, então o mapa fica com
+  `selo: ""` (não encontrado) e o motor descobre o limite na própria página (`100/100` no SALDO,
+  aviso de limite ao consultar). O total só vem do selo quando o selo **é** uma cota de verdade;
+- os módulos só-nome **não são mais descartados**: entram como reserva na **busca por NOME**
+  (o motor digita o `Nome Persona` + nascimento/ano+mês e cidade quando o dump traz) e
+  procuram o telefone com o final pedido; registro sem nome pula o módulo sem gastar crédito
+  (código `sem-nome`);
+- o motor carrega o mapa ao iniciar: curados primeiro, módulos novos no fim; quem já está
+  esgotado (selo cheio) começa marcado;
+- a varredura de rotas (`EXPRESSAO_ROTAS`) agora soma `performance.getEntriesByType("resource")`
+  aos `<script>`: acha módulo que só existe em chunk carregado sob demanda; bundle repetido não é
+  baixado duas vezes e `.css`/imagem/CDN ficam de fora. O `test-spyhub-parser.js` roda a expressão
+  num sandbox (documento/fetch falsos) e confere as rotas achadas;
+- mensagem de fim: `Todos os módulos do SpyHub estão indisponíveis (Consulta Tracker: ... |
+  Consulta CPF TOP: ... | Consulta Localize: ... | ...). ... O CPF atual não foi consultado
+  (nenhum crédito gasto).`
+- `node spyhub.js status` já mostra `porNome: true` nos dois módulos de nome e `modulos` mostra
+  `camposNome` (o que cada tela pede).
+- **importante:** depois de mexer em `spyhub.js`/no mapa, **reinicie o painel** (`node index.js`).
+  O processo antigo continua com o motor velho em memória e o job falha com `Nenhum módulo do
+  SpyHub aceitou a consulta agora (... Consulta P.Fisica: página não aceita consulta por CPF (só
+  nome))` — foi exatamente esse erro que apareceu no painel às 17:43 com o processo das 12:49
+  (3 módulos, sem busca por nome) enquanto Localize/Completa/CADSUS tinham cota livre.
+
+### Busca por NOME nos módulos sem CPF (26/11)
+
+`/search/avancada-pro` e `/search/avancada` **não têm campo de CPF** — antes eram descartados;
+agora são a última reserva de cota e a consulta é feita pelo **nome da persona**:
+
+| Módulo | Campos preenchidos | Origem do valor |
+| --- | --- | --- |
+| `avancada-pro` | `nome`, `ano`, `mes`, `cidade` | `Nome Persona`; ano/mês de `Data Nascimento`; `Cidade` |
+| `avancada` | `nome`, `nascimento`, `cidade` | `Nome Persona`; nascimento `dd/mm/aaaa`; `Cidade` |
+
+- `mapear` grava `aceitaNome` e `camposNome` por módulo; o parser passou a expor `nascimento`
+  e `cidade` (rótulos `Data Nascimento`, `Nascimento`, `Cidade`, `Município`, `Naturalidade`).
+- `partesDaData` aceita `dd/mm/aaaa`, ISO `aaaa-mm-dd`, `mm/aaaa` e só `aaaa` — cada tela recebe
+  o formato que pede; campo que a tela não tem é ignorado.
+- registro **sem nome** não gasta crédito: o motor pula o módulo (`sem-nome`) e repete o CPF no
+  próximo; tela sem campo NOME reconhecido também para (`campo-nome`).
+- timeout na busca por nome **não derruba o job** (a lista demora mais que o CPF): o selo é relido
+  e o registro é classificado pelo que apareceu de novo na tela.
+- validação ao vivo, **sem gastar consulta** (`node spyhub.js nome "MARIA DA SILVA SANTOS"
+  <url> 12/03/1985 "SAO PAULO"`):
+  - `avancada-pro` → `Campos de nome na tela: nome | ano | mes | cidade` e valores
+    `nome="MARIA DA SILVA SANTOS" | ano="1985" | mes="03" | cidade="SAO PAULO"`;
+  - `avancada` → `nome | nascimento | cidade` e `nascimento="12/03/1985"`;
+  - o formulário do painel usa `name="nome"`, `name="nascimento"`, `name="ano"`, `name="mes"`,
+    `name="cidade"` (confirmado nos valores lidos na tela).
+- teste de fumaça real (1 crédito, persona fictícia `MARIA DA SILVA SANTOS`): o motor abriu
+  `avancada-pro`, preencheu a tela, clicou em CONSULTAR e classificou
+  `Nenhum telefone terminando em 0906 na busca por nome [Consulta P.Física PRO]` — sem erro e
+  sem derrubar o job. Falta validar com uma persona **real** (nome + nascimento/cidade + final)
+  para ver o telefone voltando na lista.
+- `RE_SEM_RESULTADO` passou a reconhecer `Nenhum registro encontrado` (o retorno da busca por
+  nome), então a reprovação mostra o motivo certo em vez de "nenhum telefone terminando em…".
+
+### Corrigido nesta sessão (26/11, noite) — o CPF ia para o campo NOME
+
+Sintoma real (print do operador): na primeira consulta do Tracker o CPF foi digitado em
+**NOME OU RAZÃO SOCIAL** e o CONSULTAR rodou uma busca por nome (`Tempo esgotado esperando o
+resultado do CPF`).
+
+Causa: `CLIQUE_ABA_CPF` era montado como `(() => { ... await ... })()` — `await` fora de função
+`async` dá **erro de sintaxe na página**; `abrirAbaCpf()` engolia a falha, voltava vazio e
+`prepararBusca()` caía no primeiro `input[type="text"]` (o NOME).
+
+Correções em `spyhub.js`, todas validadas ao vivo **sem gastar consulta**:
+
+| Correção | Prova (comando grátis) |
+| --- | --- |
+| `CLIQUE_ABA_CPF` virou `(async () => {...})()` e usa os ids reais `#li_module_pf_cpf a` / `#tab_pf_cpf` | `node spyhub.js aba` → painel `tab_pf_cpf (visível)`, aba `CPF*` |
+| marca **PESSOA FÍSICA** e confirma o campo de CPF antes de digitar | `node spyhub.js campo 52998224725` → `input[name="cpf"]`, valor `52998224725` |
+| trava: campo sem "cpf" + aba CPF na tela → erro fatal `aba-cpf` (não digita nada) | mensagem lista as abas e o campo encontrado |
+| tela sem campo/aba de CPF (`/search/avancada`, `/search/avancada-pro` são busca por nome) → código `sem-cpf`; o módulo é marcado `porNome` e passa a ser consultado pelo NOME da persona em vez de ser descartado | `node spyhub.js campo 52998224725 https://app.spyhub.io/search/avancada` → `PARADO: o CPF NÃO seria digitado aqui` (e `node spyhub.js nome "FULANO DA SILVA" <url>` mostra o nome entrando nos campos certos) |
+| Cloudflare ("Executando verificação de segurança") → espera `SPYHUB_ESPERA_DESAFIO` e, se não liberar, erro `captcha` **sem gastar crédito** | `node spyhub.js liberar` |
+| durante a lista, `captcha` não mata mais o job: roda o `liberar` sozinho (até `SPYHUB_RESGATES_CLOUDFLARE`, padrão 2) e **repete o mesmo CPF** antes de abortar | reload da página do painel + rodar de novo |
+| não recarrega a página quando já está na tela do módulo (`jaNaTelaDoModulo`) | menos chamadas ao Cloudflare |
+| `pagina` não fica mais pendurado (conexão entra em `estado.cdp`) e aceita URL | `node spyhub.js pagina <url>` |
+
+Comandos novos de diagnóstico (nenhum gasta consulta): `pagina [url]`, `aba [url]`,
+`campo [cpf] [url]`, `campos [url]`, `nome "FULANO DA SILVA" [url] [nascimento] [cidade]`, `liberar`.
+
+### Ainda em 26/11 (noite): "Campo de busca de CPF não encontrado" com `[name=cpf]` na tela
+
+O log do painel mostrava `Campos visíveis: input, input, [name=cpf]` e mesmo assim o job
+parava em `campo-busca` no `/search/tracker`. O campo de CPF existia e estava visível, mas
+o formulário ficava **travado** (`disabled`/`readonly`) depois de uma consulta que não
+voltou — e `marcarPrimeiro()` descartava campo `disabled`.
+
+Correções:
+
+| Correção | Prova (comando grátis) |
+| --- | --- |
+| `marcarPrimeiro()` solta `disabled`/`readonly` e faz 2 passadas (campo normal → campo "renderizado", ignorando opacidade da animação) | `node spyhub.js campos` → `O motor marcaria: input[name="cpf"] ...` |
+| 3ª tentativa de `prepararBusca()` recarrega o módulo (`garantirSessaoBusca(..., true)`) para destravar o formulário | log `tentativa 3/3` numa consulta real |
+| erro `campo-busca` passou a listar o estado de cada campo (`DESABILITADO`, `SOMENTE-LEITURA`, tamanho) | mensagem do job |
+| comando `campos [url]` (não digita, não consulta): mostra campo a campo e o que o motor marcaria | `node spyhub.js campos` |
+
 ### Resolvido nesta sessão (bloqueio do campo de busca)
 
 Corrida do primeiro teste (26/11 05:41): `Campo de busca de CPF não encontrado`, porque
@@ -229,14 +341,21 @@ git status --short
    Chrome fechado, paga o cold start e o login.
 3. Saídas na raiz: `aprovados-spyhub.csv` e `reprovados-spyhub.txt` (gitignored).
 4. Diagnóstico: `node spyhub.js status` / `node estado-spyhub.js --diag`.
-5. Opcional para lote: `SPYHUB_INTERVALO_MS=600` com moderação (padrão 1200). Não reduza
+5. Antes de um lote grande (ou quando o painel mudar), rode `node spyhub.js mapear`:
+   ele lê o menu do SpyHub e grava `spyhub-modulos.json` com **todos** os módulos,
+   o selo `usadas/total` de cada um, se a tela aceita CPF e, nas que só aceitam nome,
+   quais campos ela pede (`camposNome`). O motor usa esse mapa para trocar de módulo
+   sozinho quando a cota estoura — inclusive consultando pelo NOME como última reserva.
+   Não gasta crédito.
+6. Opcional para lote: `SPYHUB_INTERVALO_MS=600` com moderação (padrão 1200). Não reduza
    `SPYHUB_ESPERA_RESULTADO` sem necessidade — é a paciência para a SPA carregar.
 
 ## 4. Mapa dos arquivos
 
 | Arquivo | Papel | Observações |
 | --- | --- | --- |
-| `spyhub.js` | Motor CDP (Chrome próprio na porta 9226) + CLI | `testar`, `analisar`, `status`, `fechar` |
+| `spyhub.js` | Motor CDP (Chrome próprio na porta 9226) + CLI | `testar`, `analisar`, `mapear`, `status`, `fechar` |
+| `spyhub-modulos.json` | Mapa dos módulos do painel (gerado por `mapear`) | gitignored; selo + `aceitaCpf`/`aceitaNome`/`camposNome` de cada módulo; o motor usa na troca automática |
 | `spyhub-parser.js` | Parser puro (sem rede) | CPF/DV, separadores, dedupe, `txtDeReprovados`, `csvDeAprovados` |
 | `routes/contatos-spyhub.js` | Router Express do SpyHub | um job por vez, estado em memória |
 | `app.js` | UI da aba Contatos | cola texto, polling 1,5 s, tabela, reprovados, downloads |
@@ -285,6 +404,7 @@ SPYHUB_ESPERA_RESULTADO=25000 # espera máxima pelo resultado (ms)
 SPYHUB_MAX_REGISTROS=500      # limite por job
 EXTRATOR_HEADLESS=false       # precisa ser false (login manual se pedir captcha)
 SPYHUB_URL / SPYHUB_LOGIN_URL / SPYHUB_BUSCA_URL   # overrides opcionais
+SPYHUB_MODULOS_URLS / SPYHUB_MODULOS_MAPA          # ordem fixa de módulos (lida do .env) / caminho do mapa
 ```
 
 ## 8. Decisões e limitações conhecidas

@@ -164,15 +164,16 @@ const EXPRESSAO_SONDA = [
     '   tipo: String(el.type || el.tagName).toLowerCase(),',
     '   placeholder: String(el.getAttribute("placeholder") || "").slice(0, 40),',
     '   maxlength: el.getAttribute("maxlength") || "",',
-    '   dentroAbaCpf: Boolean(el.closest("#tab_cpf")),',
+    '   travado: Boolean(el.disabled || el.readOnly),',
+    '   dentroAbaCpf: Boolean(el.closest("#tab_pf_cpf, #tab_cpf")),',
     '   tamanho: Math.round(el.getBoundingClientRect().width) + "x" + Math.round(el.getBoundingClientRect().height)',
     ' });',
     ' const abas = Array.from(document.querySelectorAll(".nav-tab")).map((el) => ({',
     '   texto: String(el.innerText || "").trim().slice(0, 20),',
     '   ativa: /active/.test(String(el.className))',
     ' }));',
-    ' const abaCpf = document.querySelector("#li_module_cpf a");',
-    ' const campoCpf = document.querySelector(\'#tab_cpf input[name="cpf"]\');',
+    ' const abaCpf = document.querySelector("#li_module_pf_cpf a, #li_module_cpf a");',
+    ' const campoCpf = document.querySelector(\'#tab_pf_cpf input[name="cpf"], #tab_cpf input[name="cpf"]\');',
     ' const botoes = Array.from(document.querySelectorAll("button, input[type=submit], a"));',
     ' const botao = botoes.find((el) => visivel(el) && /consultar/i.test(String(el.innerText || el.value || "").trim()));',
     ' const inputs = Array.from(document.querySelectorAll("input, textarea, [contenteditable=true]"))',
@@ -185,7 +186,7 @@ const EXPRESSAO_SONDA = [
     '   abas,',
     '   temAbaCpf: Boolean(abaCpf),',
     '   abaCpfVisivel: visivel(abaCpf),',
-    '   temPainelCpf: Boolean(document.querySelector("#tab_cpf")),',
+    '   temPainelCpf: Boolean(document.querySelector("#tab_pf_cpf, #tab_cpf")),',
     '   campoCpfVisivel: visivel(campoCpf),',
     '   botaoConsultar: botao ? String(botao.innerText || botao.value || "").trim().slice(0, 20) : "",',
     '   botaoVisivel: visivel(botao),',
@@ -275,9 +276,9 @@ function diagnosticar(sonda) {
             + ' "node spyhub.js testar <arquivo>" e repita o --diag durante a consulta.';
     }
 
-    if (!sonda.temAbaCpf) return 'A tela de pessoa física ainda não montou (sem #li_module_cpf em ' + sonda.url + '). �? timing: esperar o seletor antes de marcar o campo.';
+    if (!sonda.temAbaCpf) return 'A tela de pessoa física ainda não montou (sem #li_module_pf_cpf/#li_module_cpf em ' + sonda.url + '). ⏳ timing: esperar o seletor antes de marcar o campo.';
     if (!sonda.abaCpfVisivel) return 'A aba CPF existe mas não está visível (menu/aba recolhida). Conferir a classe do item da aba.';
-    if (!sonda.campoCpfVisivel) return 'O campo #tab_cpf input[name="cpf"] só aparece com a aba CPF ativa (o motor clica em #li_module_cpf antes de digitar). Estado normal antes da consulta.';
+    if (!sonda.campoCpfVisivel) return 'O campo #tab_pf_cpf input[name="cpf"] só aparece com a aba CPF ativa (o motor clica em #li_module_pf_cpf antes de digitar). Estado normal antes da consulta.';
     if (!sonda.botaoVisivel) return 'Campo do CPF visível, mas nenhum botão CONSULTAR visível no painel.';
     return 'DOM ok (aba, campo e botão visíveis): o problema está no timing de prepararBusca; ver Passo 1 do CONTINUAR.md.';
 }

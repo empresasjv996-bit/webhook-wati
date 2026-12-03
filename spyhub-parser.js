@@ -29,6 +29,11 @@ const TITULO_SECAO = /^\s*(?:-{3,}|={3,}|_{3,}).*(?:-{3,}|={3,}|_{3,})\s*$/;
    vence o genérico ("Nome da mae" e "Nome fantasia" não entram aqui). */
 const CHAVES_NOME = ['nome_persona', 'nome_da_persona', 'nome_completo', 'nome_pessoa',
     'nome_pf', 'nome_titular', 'nome'];
+/* Dados extras que a busca por NOME do SpyHub pede (avancada/avancada-pro:
+   nascimento ou ano+mês, e cidade). Sem eles dá para tentar só com o nome. */
+const CHAVES_NASCIMENTO = ['data_nascimento', 'data_de_nascimento', 'nascimento',
+    'dt_nascimento', 'data_nasc', 'data_nasc_persona'];
+const CHAVES_CIDADE = ['cidade', 'municipio', 'cidade_persona', 'cidade_pf', 'naturalidade'];
 
 function apenasDigitos(valor) {
     return String(valor == null ? '' : valor).replace(/\D/g, '');
@@ -185,6 +190,8 @@ function registroDoBloco(bloco, indice) {
         cpf,
         cpfFormatado: formatarCpf(cpf),
         nome: limpar(valorDe(campos, CHAVES_NOME)),
+        nascimento: limpar(valorDe(campos, CHAVES_NASCIMENTO)),
+        cidade: limpar(valorDe(campos, CHAVES_CIDADE)),
         razaoSocial: limpar(valorDe(campos, ['razao_social', 'empresa'])),
         nomeFantasia: limpar(valorDe(campos, ['nome_fantasia', 'fantasia'])),
         telefoneDesmascarado,
@@ -288,6 +295,8 @@ const COLUNAS_CSV = {
     cnpj: ['cnpj'],
     cpf: ['cpf', 'cpf_persona', 'cpf persona', 'cpf da persona'],
     nome: ['nome', 'nome_persona', 'nome persona', 'nome_completo', 'nome completo', 'nome da persona'],
+    nascimento: ['nascimento', 'data_nascimento', 'data de nascimento', 'data nascimento'],
+    cidade: ['cidade', 'municipio', 'município'],
     razaoSocial: ['razao_social', 'razao social', 'empresa'],
     nomeFantasia: ['nome_fantasia', 'nome fantasia', 'fantasia'],
     telefoneDesmascarado: ['telefone_desmascarado', 'telefone desmascarado', 'telefone', 'revelado'],
@@ -348,6 +357,8 @@ function registrosDoCsv(texto) {
             cpf,
             cpfFormatado: formatarCpf(cpf),
             nome: limpar(campos.nome),
+            nascimento: limpar(campos.nascimento),
+            cidade: limpar(campos.cidade),
             razaoSocial: limpar(campos.razaoSocial),
             nomeFantasia: limpar(campos.nomeFantasia),
             telefoneDesmascarado: limpar(campos.telefoneDesmascarado),

@@ -17,12 +17,89 @@ const { analisarListaTelefones } = require('./telefone');
 const { validarCnpj, formatarCnpj, normalizarEmpresa } = require('./cnpj');
 const extrator = require('./extrator');
 const criarRotasSpyhub = require('./routes/contatos-spyhub');
+const loginSeguranca = require('./login-seguranca');
 
 const app = express();
+/* O Render entrega toda requisição através de um proxy. Sem isto, req.ip é
+   sempre o IP interno do proxy - o limite por IP viraria um balde único e a
+   auditoria registraria o mesmo endereço para todo mundo. */
+app.set('trust proxy', 1);
+/* Não anuncia o framework (facilita a vida de quem procura CVE de Express). */
+app.disable('x-powered-by');
 /* 3 MB: o dump/CSV do SpyHub chega inteiro por texto no corpo do POST
    (o limite padrão de 100 kB cortava listas a partir de ~120 registros). */
 app.use(express.json({ limit: '3mb' }));
 app.use(cookieParser());
+
+/* ---------------------------------------------------------
+   CABEÇALHOS DE SEGURANÇA (todas as respostas)
+   A CSP completa entra só na tela de login: index.html e
+   colaborador.html usam muito estilo inline, então ligar CSP
+   neles sem uma revisão do front só quebraria a tela.
+   --------------------------------------------------------- */
+const CSP_LOGIN = [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' https://fonts.googleapis.com",
+    "font-src https://fonts.gstatic.com",
+    "img-src 'self' data:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "frame-ancestors 'none'"
+].join('; ');
+
+/* ---------------------------------------------------------
+   CSP DO PAINEL (index.html e colaborador.html)
+   O painel ainda tem muitos `onclick=` inline e monta HTML por
+   template, então `script-src` precisa liberar inline (é o que
+   falta refatorar - anotado no SEGURANCA.md). Mesmo assim a CSP
+   já vale a pena: `base-uri` e `form-action` impedem sequestro
+   de <base>/form, `connect-src` corta envio de dados para fora
+   e `frame-ancestors` fecha o clickjacking.
+   --------------------------------------------------------- */
+const CSP_PAINEL = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline'",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com data:",
+    "img-src 'self' data: blob: https:",
+    "media-src 'self' blob:",
+    "connect-src 'self'",
+    "form-action 'self'",
+    "base-uri 'none'",
+    "object-src 'none'",
+    "frame-ancestors 'none'"
+].join('; ');
+
+/* Páginas HTML do painel: CSP própria e nada de cache (máquina compartilhada). */
+const PAGINAS_DO_PAINEL = new Set(['/', '/index.html', '/admin', '/colaborador', '/colaborador.html']);
+
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Permissions-Policy', 'geolocation=(), microphone=(), camera=(), payment=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+
+    /* HSTS só faz sentido quando a requisição já chegou por HTTPS (o Render
+       termina o TLS e avisa pelo X-Forwarded-Proto, que o trust proxy lê). */
+    if (req.secure) {
+        res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+    }
+
+    /* A tela de login não deve ficar em cache (nem a resposta do POST). */
+    if (req.path === '/login' || req.path === '/login.html') {
+        res.setHeader('Content-Security-Policy', CSP_LOGIN);
+        res.setHeader('Cache-Control', 'no-store');
+    } else if (PAGINAS_DO_PAINEL.has(req.path)) {
+        res.setHeader('Content-Security-Policy', CSP_PAINEL);
+        res.setHeader('Cache-Control', 'no-store');
+    }
+
+    next();
+});
 
 /* ---------------------------------------------------------
    ARQUIVOS ESTÁTICOS (lista branca)
@@ -36,6 +113,7 @@ const ARQUIVOS_PUBLICOS = new Set([
     'style.css',
     'login.html',
     'login.css',
+    'login.js',
     'colaborador.html',
     'colaborador.css',
     'colaborador.js',
@@ -69,21 +147,177 @@ app.use((req, res, next) => {
    --------------------------------------------------------- */
 const ROTAS_API_ABERTAS = new Set(['/login', '/logout', '/health']);
 
+/* Sessões encerradas no logout. O cookie some do navegador, mas quem copiou o
+   token continuaria entrando até o `exp` (8h). A lista fica na memória do
+   processo, igual ao controle de presença: reiniciou o Render, o token volta
+   a valer até expirar. Revogação definitiva pediria uma coluna em `usuarios`
+   (anotado no SEGURANCA.md). */
+const tokensRevogados = new Map(); // jti -> expiração em ms
+
+function revogarSessao(decodificado) {
+    if (!decodificado || !decodificado.jti || !decodificado.exp) return;
+    tokensRevogados.set(decodificado.jti, decodificado.exp * 1000);
+}
+
+function sessaoRevogada(decodificado) {
+    if (!decodificado || !decodificado.jti) return false;
+
+    const expiraEm = tokensRevogados.get(decodificado.jti);
+    if (!expiraEm) return false;
+
+    if (Date.now() > expiraEm) {
+        tokensRevogados.delete(decodificado.jti);
+        return false;
+    }
+
+    return true;
+}
+
+setInterval(() => {
+    const agora = Date.now();
+    for (const [jti, expiraEm] of tokensRevogados) {
+        if (agora > expiraEm) tokensRevogados.delete(jti);
+    }
+}, 10 * 60 * 1000).unref();
+
+/* ---------------------------------------------------------
+   LIMITE DE REQUISIÇÕES EM /api
+   300 por minuto por IP. O painel faz polling (presença a cada
+   30s), então sobra folga; o que não pode é varredura de
+   contatos ou rajada para esgotar o pool do Postgres.
+   --------------------------------------------------------- */
+const limiteDaApi = loginSeguranca.criarLimitadorDeRequisicoes({ janelaMs: 60 * 1000, maximo: 300 });
+
 app.use('/api', (req, res, next) => {
+    /* Resposta de API nunca em cache: dado de cliente na máquina fica
+       disponível para quem usar o mesmo computador depois. */
+    res.setHeader('Cache-Control', 'no-store');
+
+    const limite = limiteDaApi.consumir(loginSeguranca.ipDoCliente(req));
+    if (!limite.liberado) {
+        res.setHeader('Retry-After', String(Math.ceil(limite.esperarMs / 1000)));
+        return res.status(429).json({
+            success: false,
+            message: 'Muitas requisições em pouco tempo. Aguarde alguns segundos.'
+        });
+    }
+
+    return next();
+});
+
+/* CSRF: POST/PATCH/DELETE vindos de outra origem são recusados antes de
+   qualquer efeito. Requisição de script (curl, webhook) não manda Origin nem
+   Sec-Fetch-Site e continua passando. */
+app.use('/api', (req, res, next) => {
+    if (!loginSeguranca.origemPermitida(req)) {
+        return res.status(403).json({ success: false, message: 'Requisição recusada: origem não confere.' });
+    }
+
+    next();
+});
+
+/* ---------------------------------------------------------
+   SESSÃO COM IMPRESSÃO DIGITAL DA SENHA
+   ---------------------------------------------------------
+   O token leva um resumo do hash da senha do momento do login.
+   A cada requisição o servidor relê o usuário e compara:
+   desativou, excluiu, trocou a senha ou mudou o papel? A sessão
+   morre na hora - antes ela sobrevivia às 8h do token, então o
+   botão "Desativar" do painel não expulsava ninguém.
+   O cache de 15s evita uma consulta por requisição; ele é
+   limpo assim que o admin altera o usuário.
+   --------------------------------------------------------- */
+const SESSAO_CACHE_MS = 15 * 1000;
+const cacheDeSessao = new Map();
+
+async function usuarioDaSessao(email) {
+    const chave = String(email || '').trim().toLowerCase();
+    if (!chave) return null;
+
+    const agora = Date.now();
+    const guardado = cacheDeSessao.get(chave);
+    if (guardado && agora - guardado.em < SESSAO_CACHE_MS) return guardado.valor;
+
+    let valor = null;
+
+    try {
+        const usuario = await banco.buscarUsuarioPorEmail(chave);
+        valor = usuario ? {
+            email: usuario.email,
+            nome: usuario.nome,
+            role: usuario.role,
+            ativo: usuario.ativo !== false,
+            impressao: loginSeguranca.impressaoDaSenha(usuario.senha_hash)
+        } : null;
+    } catch (erro) {
+        /* Sem banco não dá para provar que o usuário ainda vale: fecha a
+           porta (nunca abrir por falha de infraestrutura - foi exatamente
+           esse o erro do acesso de emergência que existia no login). */
+        console.error('Sessão: não foi possível conferir o usuário:', erro.message);
+        return null;
+    }
+
+    cacheDeSessao.set(chave, { em: agora, valor });
+    return valor;
+}
+
+function esquecerCacheDeSessao(email) {
+    const chave = String(email || '').trim().toLowerCase();
+    if (chave) cacheDeSessao.delete(chave);
+}
+
+/* Devolve o motivo quando a sessão não vale mais para o usuário atual. */
+function motivoDaSessaoInvalida(decodificado, atual) {
+    if (!atual) return 'usuário não existe mais';
+    if (!atual.ativo) return 'usuário desativado';
+    if (!decodificado.impressao || decodificado.impressao !== atual.impressao) return 'senha alterada';
+    if (decodificado.role !== atual.role) return 'papel alterado';
+    return '';
+}
+
+function recusarSessao(req, res) {
+    res.clearCookie('qgc_token', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: Boolean(req.secure),
+        path: '/'
+    });
+    return res.status(401).json({ success: false, message: 'Sessão expirada. Faça login novamente.' });
+}
+
+app.use('/api', async (req, res, next) => {
     if (ROTAS_API_ABERTAS.has(req.path)) return next();
 
     const token = req.cookies && req.cookies.qgc_token;
-    if (!token) {
-        return res.status(401).json({ success: false, message: 'Sessão expirada. Faça login novamente.' });
+    if (!token) return recusarSessao(req, res);
+
+    let decodificado;
+    try {
+        decodificado = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+    } catch (erro) {
+        return recusarSessao(req, res);
     }
 
-    jwt.verify(token, JWT_SECRET, (erro, decodificado) => {
-        if (erro) {
-            return res.status(401).json({ success: false, message: 'Sessão expirada. Faça login novamente.' });
-        }
-        req.user = decodificado;
-        next();
+    if (sessaoRevogada(decodificado)) return recusarSessao(req, res);
+
+    const atual = await usuarioDaSessao(decodificado.email);
+    const motivo = motivoDaSessaoInvalida(decodificado, atual);
+
+    if (motivo) {
+        revogarSessao(decodificado);
+        console.warn(`Sessão encerrada (${motivo}): ${decodificado.email}`);
+        return recusarSessao(req, res);
+    }
+
+    /* O papel e o nome que valem são os do BANCO, não os do token: token de
+       quem foi rebaixado não carrega mais `role: admin` para as rotas. */
+    req.user = Object.assign({}, decodificado, {
+        email: atual.email,
+        nome: atual.nome,
+        role: atual.role
     });
+
+    return next();
 });
 
 /* ---------------------------------------------------------
@@ -150,7 +384,8 @@ function usuarioDoCookie(req) {
     if (!token) return null;
 
     try {
-        return jwt.verify(token, JWT_SECRET);
+        const decodificado = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+        return sessaoRevogada(decodificado) ? null : decodificado;
     } catch (erro) {
         return null;
     }
@@ -318,47 +553,199 @@ app.get('/api/eventos', exigirAdmin, (req, res) => {
 // ---------------------------------------------------------
 app.get('/login', (req, res) => res.sendFile(path.join(__dirname, 'login.html')));
 
+/* Trava de tentativas por e-mail e por IP (memória do processo). */
+const limitadorDeLogin = loginSeguranca.criarLimitadorDeTentativas();
+
+/* ---------------------------------------------------------
+   SEGUNDO FATOR DO ADMIN (TOTP)
+   ---------------------------------------------------------
+   Liga pelas variáveis do Render (nada de coluna nova no banco):
+
+     TOTP_SEGREDO = segredo em base32  -> node gerar-2fa.js
+     TOTP_EMAILS  = e-mails que exigem o código, separados por
+                    vírgula. Vazio = todo usuário com papel admin.
+
+   Sem TOTP_SEGREDO o painel continua entrando só com senha;
+   o log do boot avisa que o segundo fator está desligado.
+   --------------------------------------------------------- */
+const TOTP_SEGREDO = String(process.env.TOTP_SEGREDO || '').trim().toUpperCase();
+const TOTP_EMAILS = String(process.env.TOTP_EMAILS || '')
+    .split(',')
+    .map((item) => item.trim().toLowerCase())
+    .filter(Boolean);
+
+const verificadorTotp = loginSeguranca.criarVerificadorTotp();
+
+function segundoFatorExigido(email, role) {
+    if (!TOTP_SEGREDO) return false;
+    if (TOTP_EMAILS.length) return TOTP_EMAILS.includes(String(email || '').trim().toLowerCase());
+    return role === 'admin';
+}
+
+/* Só marca o cookie como `Secure` quando a conexão é HTTPS: em localhost
+   (http) o navegador descarta o cookie e ninguém entra. No Render o TLS
+   termina no proxy e o `trust proxy` faz req.secure refletir isso. */
+function opcoesSessao(req) {
+    return {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: Boolean(req && req.secure),
+        path: '/',
+        maxAge: 8 * 60 * 60 * 1000
+    };
+}
+
+/* A mesma frase para senha errada, e-mail inexistente e usuário desativado.
+   O motivo real fica registrado na auditoria. */
+const MENSAGEM_LOGIN_INVALIDO = 'E-mail ou senha incorretos.';
+
+function mensagemDeBloqueio(esperarMs) {
+    const minutos = Math.max(1, Math.ceil(esperarMs / 60000));
+    return `Muitas tentativas de login. Tente de novo em ${minutos} min.`;
+}
+
 app.post('/api/login', async (req, res) => {
     const { email, senha } = req.body || {};
-    const emailLimpo = String(email || '').trim();
+    const emailLimpo = String(email || '').trim().toLowerCase();
+    const senhaDigitada = String(senha === null || senha === undefined ? '' : senha);
+    const ip = loginSeguranca.ipDoCliente(req);
 
-    if (!emailLimpo || !senha) {
-        return res.status(401).json({ success: false, message: 'E-mail ou senha incorretos.' });
+    if (!emailLimpo || !senhaDigitada) {
+        return res.status(401).json({ success: false, message: MENSAGEM_LOGIN_INVALIDO });
+    }
+
+    /* Teto de tamanho antes do scrypt: senha de 1 MB custaria muita CPU. */
+    if (senhaDigitada.length > loginSeguranca.TAMANHO_MAXIMO) {
+        return res.status(401).json({ success: false, message: MENSAGEM_LOGIN_INVALIDO });
+    }
+
+    const trava = limitadorDeLogin.verificar({ email: emailLimpo, ip });
+    if (!trava.liberado) {
+        res.setHeader('Retry-After', String(Math.ceil(trava.esperarMs / 1000)));
+        return res.status(429).json({ success: false, message: mensagemDeBloqueio(trava.esperarMs) });
     }
 
     let usuario = null;
+    let falhaDeBanco = false;
+
     try {
         usuario = await banco.buscarUsuarioPorEmail(emailLimpo);
     } catch (erro) {
+        falhaDeBanco = true;
         console.error('Erro ao buscar usuário:', erro.message);
     }
 
-    let role = null;
-    let nome = null;
+    /* ATENÇÃO: existia aqui um acesso de emergência (admin@qgcteam.com / 123456)
+       liberado justamente quando a consulta ao banco falhava - ou seja, qualquer
+       erro de banco abria um backdoor de administrador com senha fixa no código.
+       Removido: sem banco não há login, e as contas iniciais vêm do seed do db.js. */
+    const senhaConfere = usuario && usuario.ativo !== false
+        ? verificarSenha(senhaDigitada, usuario.senha_hash)
+        /* gastar o mesmo tempo de scrypt quando o e-mail não existe evita
+           descobrir conta válida medindo quanto a resposta demora */
+        : loginSeguranca.consumirTempoDeHash(senhaDigitada);
 
-    if (usuario && usuario.ativo !== false && verificarSenha(senha, usuario.senha_hash)) {
-        role = usuario.role;
-        nome = usuario.nome;
-    } else if (!usuario) {
-        // Contas de emergência: mantêm o acesso mesmo se a tabela usuarios estiver vazia.
-        if (emailLimpo === 'admin@qgcteam.com' && senha === '123456') { role = 'admin'; nome = 'Admin Master'; }
-        else if (emailLimpo === 'colaborador@qgcteam.com' && senha === '123456') { role = 'colaborador'; nome = 'Claudio'; }
-        else if (emailLimpo === 'vendedor@qgcteam.com' && senha === '123456') { role = 'colaborador'; nome = 'Vendedor Jv'; }
+    if (!usuario || usuario.ativo === false || !senhaConfere) {
+        const bloqueio = limitadorDeLogin.registrarFalha({ email: emailLimpo, ip });
+
+        const motivo = falhaDeBanco
+            ? 'erro ao consultar o banco'
+            : !usuario
+                ? 'e-mail não cadastrado'
+                : usuario.ativo === false
+                    ? 'usuário desativado'
+                    : 'senha incorreta';
+
+        try {
+            await banco.registrarAuditoria(
+                emailLimpo,
+                'login falhou',
+                `${motivo} | ip ${ip} | ${loginSeguranca.descreverAgente(req)}`
+            );
+        } catch (erro) { /* auditoria é opcional */ }
+
+        if (bloqueio.bloqueadoMs > 0) {
+            res.setHeader('Retry-After', String(Math.ceil(bloqueio.bloqueadoMs / 1000)));
+            return res.status(429).json({ success: false, message: mensagemDeBloqueio(bloqueio.bloqueadoMs) });
+        }
+
+        return res.status(401).json({ success: false, message: MENSAGEM_LOGIN_INVALIDO });
     }
 
-    if (!role) {
-        await banco.registrarAuditoria(emailLimpo, 'login falhou', 'senha incorreta ou usuário desativado');
-        const desativado = usuario && usuario.ativo === false;
-        return res.status(401).json({
-            success: false,
-            message: desativado ? 'Usuário desativado. Fale com o administrador.' : 'E-mail ou senha incorretos.'
-        });
+    /* Senha conferida. Se a conta tem segundo fator, o código entra antes de
+       abrir a sessão. O erro do código passa pela mesma trava de tentativas:
+       adivinhar 6 dígitos em 5 tentativas por minuto não é viável. */
+    if (segundoFatorExigido(emailLimpo, usuario.role)) {
+        const codigo = String((req.body && req.body.codigo) || '').replace(/\D/g, '');
+        const conferencia = codigo
+            ? verificadorTotp.conferir(emailLimpo, TOTP_SEGREDO, codigo)
+            : { ok: false, motivo: 'sem código' };
+
+        if (!conferencia.ok) {
+            const bloqueioDoCodigo = limitadorDeLogin.registrarFalha({ email: emailLimpo, ip });
+
+            try {
+                await banco.registrarAuditoria(
+                    emailLimpo,
+                    'login 2FA recusado',
+                    `${codigo ? 'código incorreto' : 'código não informado'} | ip ${ip} | ${loginSeguranca.descreverAgente(req)}`
+                );
+            } catch (erro) { /* auditoria é opcional */ }
+
+            if (bloqueioDoCodigo.bloqueadoMs > 0) {
+                res.setHeader('Retry-After', String(Math.ceil(bloqueioDoCodigo.bloqueadoMs / 1000)));
+                return res.status(429).json({
+                    success: false,
+                    precisaCodigo: true,
+                    message: mensagemDeBloqueio(bloqueioDoCodigo.bloqueadoMs)
+                });
+            }
+
+            return res.status(401).json({
+                success: false,
+                precisaCodigo: true,
+                message: codigo
+                    ? 'Código incorreto ou expirado. Use o código atual do autenticador.'
+                    : 'Informe o código de 6 dígitos do autenticador.'
+            });
+        }
     }
 
-    const token = jwt.sign({ email: emailLimpo, role, nome }, JWT_SECRET, { expiresIn: '8h' });
-    res.cookie('qgc_token', token, { httpOnly: true, sameSite: 'lax', maxAge: 8 * 60 * 60 * 1000 });
+    limitadorDeLogin.registrarSucesso({ email: emailLimpo });
+
+    const role = usuario.role;
+    const nome = usuario.nome;
+
+    /* `jti` é o que permite revogar este token no logout; `algorithm` e
+       `issuer` fixos evitam token assinado com outro algoritmo; `impressao`
+       é o que mata a sessão quando a senha/papel/ativo mudarem. */
+    const token = jwt.sign(
+        {
+            email: emailLimpo,
+            role,
+            nome,
+            impressao: loginSeguranca.impressaoDaSenha(usuario.senha_hash)
+        },
+        JWT_SECRET,
+        {
+            expiresIn: loginSeguranca.DURACAO_SESSAO,
+            algorithm: 'HS256',
+            issuer: 'qgc-painel',
+            jwtid: crypto.randomUUID()
+        }
+    );
+
+    res.cookie('qgc_token', token, opcoesSessao(req));
     marcarPresenca({ email: emailLimpo, role, nome });
-    await banco.registrarAuditoria(nome, 'login', emailLimpo);
+
+    try {
+        await banco.registrarAuditoria(
+            nome,
+            'login',
+            `${emailLimpo} | ip ${ip} | ${loginSeguranca.descreverAgente(req)}`
+        );
+    } catch (erro) { /* auditoria é opcional */ }
+
     return res.json({ success: true, role, nome });
 });
 
@@ -368,11 +755,20 @@ app.post('/api/logout', async (req, res) => {
     const sessao = req.user || usuarioDoCookie(req);
 
     if (sessao) {
+        // o token para de valer agora, não só quando o cookie sai do navegador
+        revogarSessao(sessao);
         marcarAusente(sessao);
         try { await banco.registrarAuditoria(sessao.nome, 'logout', sessao.email); } catch (erro) { /* auditoria é opcional */ }
     }
 
-    res.clearCookie('qgc_token');
+    /* O clearCookie precisa das mesmas opções do cookie original (path/secure
+       fazem parte da chave); sem `maxAge`, o Express já expira no passado. */
+    res.clearCookie('qgc_token', {
+        httpOnly: true,
+        sameSite: 'lax',
+        secure: Boolean(req.secure),
+        path: '/'
+    });
     res.redirect('/login');
 });
 
@@ -399,18 +795,47 @@ app.post('/api/presenca', (req, res) => {
 });
 
 function verificarToken(rolePermitida) {
-    return (req, res, next) => {
-        const token = req.cookies.qgc_token;
+    return async (req, res, next) => {
+        const token = req.cookies && req.cookies.qgc_token;
         if (!token) return res.redirect('/login');
-        jwt.verify(token, JWT_SECRET, (err, decoded) => {
-            if (err) return res.redirect('/login');
-            req.user = decoded;
-            if (rolePermitida) {
-                const permitido = Array.isArray(rolePermitida) ? rolePermitida.includes(decoded.role) : decoded.role === rolePermitida;
-                if (!permitido) return res.status(403).send('Acesso negado.');
-            }
-            next();
+
+        let decodificado;
+        try {
+            decodificado = jwt.verify(token, JWT_SECRET, { algorithms: ['HS256'] });
+        } catch (erro) {
+            return res.redirect('/login');
+        }
+
+        if (sessaoRevogada(decodificado)) return res.redirect('/login');
+
+        /* Mesmo teste da API: a página do painel não abre para sessão de
+           usuário desativado, excluído ou com senha trocada. */
+        const atual = await usuarioDaSessao(decodificado.email);
+        if (motivoDaSessaoInvalida(decodificado, atual)) {
+            revogarSessao(decodificado);
+            res.clearCookie('qgc_token', {
+                httpOnly: true,
+                sameSite: 'lax',
+                secure: Boolean(req.secure),
+                path: '/'
+            });
+            return res.redirect('/login');
+        }
+
+        req.user = Object.assign({}, decodificado, {
+            email: atual.email,
+            nome: atual.nome,
+            role: atual.role
         });
+
+        if (rolePermitida) {
+            const permitido = Array.isArray(rolePermitida)
+                ? rolePermitida.includes(atual.role)
+                : atual.role === rolePermitida;
+            if (!permitido) return res.status(403).send('Acesso negado.');
+        }
+
+        return next();
     };
 }
 
@@ -475,25 +900,42 @@ app.get('/colaborador', verificarToken(['colaborador', 'admin']), (req, res) => 
 
 // Diagnóstico rápido (útil para saber se está em modo demo)
 app.get('/api/health', (req, res) => {
-    res.json({
+    /* Rota aberta (o Render usa como healthcheck). Os detalhes de
+       configuração só saem com sessão de admin: saber que o segredo do JWT
+       está guardado no banco (ou o tenant da Wati) ajuda quem planeja ataque. */
+    const sessao = usuarioDoCookie(req);
+    const detalhado = Boolean(sessao && sessao.role === 'admin');
+
+    const corpo = {
         ok: true,
         modoDemo: banco.modoDemo,
         uptimeSegundos: Math.round(process.uptime()),
         configurado: {
             wati: watiConfigurada(),
-            jwtSecretProprio: JWT_SECRET_PROPRIO,
-            jwtSecretOrigem: jwtSegredoOrigem,
             webhookSecret: Boolean(segredoWebhookEsperado()),
-            webhookSecretOrigem,
             webhookSecretDisponivel: Boolean(WEBHOOK_SECRET_ENV || webhookSecretBanco)
-        },
-        wati: {
+        }
+    };
+
+    if (detalhado) {
+        corpo.configurado.jwtSecretProprio = JWT_SECRET_PROPRIO;
+        corpo.configurado.jwtSecretOrigem = jwtSegredoOrigem;
+        corpo.configurado.webhookSecretOrigem = webhookSecretOrigem;
+        corpo.configurado.segundoFator = Boolean(TOTP_SEGREDO);
+        /* Contas que ainda usam senha de exemplo (só o admin vê). */
+        corpo.seguranca = {
+            segundoFator: Boolean(TOTP_SEGREDO),
+            senhasDeExemplo: senhasDeExemploEmUso
+        };
+        corpo.wati = {
             host: WATI_HOST,
             tenant: WATI_TENANT || null,
             numero: WATI_NUMERO || null,
             token: mascarar(WATI_TOKEN)
-        }
-    });
+        };
+    }
+
+    res.json(corpo);
 });
 
 // ---------------------------------------------------------
@@ -1034,6 +1476,107 @@ async function buscarTemplatesWati() {
     tentativas.push('v1 ' + (v1.motivo || 'sem templates'));
 
     return { via: '', itens: [], tentativas };
+}
+
+/* ---------- Números oficiais das campanhas na Wati ----------
+
+   O detalhe da campanha (GET /api/ext/v3/broadcasts/{id}) devolve
+   total_sent, total_delivered, total_read, total_failed... Aqui isso vira o
+   mesmo formato do painel (enviados, entregues, lidos, falhas). */
+function estatisticasBroadcastWati(broadcast) {
+    const bruto = (broadcast && broadcast.statistics) || {};
+    const numero = (valor) => {
+        const achado = Number(valor);
+        return Number.isFinite(achado) && achado > 0 ? Math.round(achado) : 0;
+    };
+
+    return {
+        total: numero(bruto.total_recipients),
+        enviados: numero(bruto.total_sent),
+        entregues: numero(bruto.total_delivered),
+        lidos: numero(bruto.total_read),
+        falhas: numero(bruto.total_failed),
+        pendentes: numero(bruto.total_pending) + numero(bruto.total_queued) + numero(bruto.total_sending),
+        parados: numero(bruto.total_stopped)
+    };
+}
+
+/* Nome comparável do broadcast: minúsculo e com o mesmo saneamento do envio
+   (espaço e acento viram "_"), que é como a Wati guarda o nome da campanha. */
+function chaveNomeBroadcast(nome) {
+    return String(nome || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^\w-]+/g, '_')
+        .slice(0, 60)
+        .replace(/^_+|_+$/g, '');
+}
+
+/* Índice dos broadcasts pelo nome: cada campanha da Wati entra com o nome
+   original e com o higienizado, para a campanha do painel achar os dois. */
+function indexarBroadcastsWati(broadcasts) {
+    const indice = new Map();
+
+    (Array.isArray(broadcasts) ? broadcasts : []).forEach((item) => {
+        if (!item || typeof item !== 'object') return;
+
+        const nome = String(item.name || item.nome || '');
+        const identidade = String(item.id || nome);
+        const chaves = new Set([nome.trim().toLowerCase(), chaveNomeBroadcast(nome)]);
+
+        chaves.forEach((chave) => {
+            if (!chave) return;
+            if (!indice.has(chave)) indice.set(chave, new Map());
+            indice.get(chave).set(identidade, item);
+        });
+    });
+
+    return indice;
+}
+
+/* Cruza as campanhas do painel com as campanhas da Wati pelo nome do
+   broadcast (mesmo critério dos eventos do webhook). Devolve { id: números }. */
+function vincularEstatisticasWati(campanhas, broadcasts) {
+    const indice = indexarBroadcastsWati(broadcasts);
+    const saida = {};
+
+    (Array.isArray(campanhas) ? campanhas : []).forEach((campanha) => {
+        if (!campanha || campanha.id === undefined || campanha.id === null) return;
+
+        const chaves = new Set([
+            String(campanha.nome || '').trim().toLowerCase(),
+            chaveNomeBroadcast(campanha.nome),
+            chaveNomeBroadcast(rotuloBroadcastWati(campanha.nome))
+        ]);
+
+        const achados = new Map();
+        chaves.forEach((chave) => {
+            const grupo = indice.get(chave);
+            if (!grupo) return;
+            grupo.forEach((item, identidade) => achados.set(identidade, item));
+        });
+
+        if (!achados.size) return;
+
+        const soma = { total: 0, enviados: 0, entregues: 0, lidos: 0, falhas: 0, pendentes: 0, parados: 0 };
+        const nomes = new Set();
+        const situacoes = new Set();
+
+        achados.forEach((item) => {
+            const numeros = estatisticasBroadcastWati(item);
+            Object.keys(soma).forEach((campo) => { soma[campo] += numeros[campo]; });
+            if (item.name) nomes.add(String(item.name));
+            if (item.status) situacoes.add(String(item.status));
+        });
+
+        saida[String(campanha.id)] = Object.assign({}, soma, {
+            broadcasts: achados.size,
+            nomes: Array.from(nomes),
+            status: Array.from(situacoes)
+        });
+    });
+
+    return saida;
 }
 
 async function listarTemplatesWati(forcar) {
@@ -2783,8 +3326,11 @@ app.post('/api/usuarios', exigirAdmin, async (req, res) => {
     if (!nomeLimpo) {
         return res.status(400).json({ success: false, message: 'Informe o nome do usuário.' });
     }
-    if (senhaLimpa.length < 6) {
-        return res.status(400).json({ success: false, message: 'A senha precisa ter pelo menos 6 caracteres.' });
+    /* Mesma política do login (mínimo 8, sem senha comum): 123456 não entra,
+       e a senha não pode ser igual ao e-mail nem ao nome. */
+    const politica = loginSeguranca.senhaAceitavel(senhaLimpa, { email: emailLimpo, nome: nomeLimpo });
+    if (!politica.ok) {
+        return res.status(400).json({ success: false, message: politica.motivo });
     }
 
     try {
@@ -2812,14 +3358,22 @@ app.patch('/api/usuarios/:id', exigirAdmin, async (req, res) => {
     const { nome, role, ativo, senha } = req.body || {};
     const id = req.params.id;
 
-    if (senha !== undefined && String(senha).length < 6) {
-        return res.status(400).json({ success: false, message: 'A senha precisa ter pelo menos 6 caracteres.' });
-    }
-
     try {
         const alvo = (await banco.listarUsuarios()).find((u) => String(u.id) === String(id));
         if (!alvo) {
             return res.status(404).json({ success: false, message: 'Usuário não encontrado.' });
+        }
+
+        /* Política de senha precisa do e-mail do alvo (para barrar senha
+           igual ao login), por isso a checagem vem depois da busca. */
+        if (senha !== undefined) {
+            const politica = loginSeguranca.senhaAceitavel(String(senha), {
+                email: alvo.email,
+                nome: nome !== undefined ? String(nome).trim() : alvo.nome
+            });
+            if (!politica.ok) {
+                return res.status(400).json({ success: false, message: politica.motivo });
+            }
         }
 
         // o admin não pode se desativar / se rebaixar (evita perder o acesso ao painel)
@@ -2842,6 +3396,12 @@ app.patch('/api/usuarios/:id', exigirAdmin, async (req, res) => {
             return res.status(404).json({ success: false, message: 'Usuário não encontrado.' });
         }
 
+        /* Expulsa na hora quem teve senha, papel ou situação alterada: o cache
+           de sessão cai e, na próxima requisição, a impressão da senha já não
+           bate (ou o usuário consta como desativado). */
+        esquecerCacheDeSessao(alvo.email);
+        if (senha !== undefined) verificadorTotp.esquecer(alvo.email);
+
         await banco.registrarAuditoria(req.user && req.user.nome, 'usuário atualizado', `id ${id}`);
         res.json({ success: true });
     } catch (erro) {
@@ -2861,6 +3421,8 @@ app.delete('/api/usuarios/:id', exigirAdmin, async (req, res) => {
         if (!removeu) {
             return res.status(404).json({ success: false, message: 'Usuário não encontrado.' });
         }
+
+        if (alvo) esquecerCacheDeSessao(alvo.email);
 
         await banco.registrarAuditoria(req.user && req.user.nome, 'usuário excluído', alvo ? alvo.email : `id ${req.params.id}`);
         res.json({ success: true });
@@ -3224,6 +3786,134 @@ async function processarCampanhas() {
 }
 
 setInterval(processarCampanhas, 4000).unref();
+
+/* ---------- Estatísticas oficiais da Wati no painel de campanhas ----------
+
+   A listagem (GET /api/ext/v3/broadcasts) não traz as estatísticas: elas vêm
+   no detalhe de cada campanha. Guardamos por um minuto para o painel não
+   gerar uma rajada de requisições a cada abertura de tela. */
+const TTL_LISTA_BROADCASTS_WATI = 60 * 1000;
+const TTL_DETALHE_BROADCAST_WATI = 5 * 60 * 1000;
+const PAGINAS_BROADCASTS_WATI = 3;                      // até 300 campanhas
+const TAMANHO_PAGINA_BROADCASTS_WATI = 100;
+const BROADCASTS_COM_DETALHE_POR_CONSULTA = 30;         // limite de detalhes por consulta
+
+let cacheListaBroadcastsWati = { em: 0, itens: [], erro: '' };
+const cacheDetalheBroadcastWati = new Map();
+
+async function listarBroadcastsWati(forcar) {
+    const agora = Date.now();
+
+    if (!forcar && cacheListaBroadcastsWati.itens.length && agora - cacheListaBroadcastsWati.em < TTL_LISTA_BROADCASTS_WATI) {
+        return cacheListaBroadcastsWati;
+    }
+
+    const itens = [];
+    let erro = '';
+
+    for (let pagina = 1; pagina <= PAGINAS_BROADCASTS_WATI; pagina += 1) {
+        const url = `${WATI_HOST}/api/ext/v3/broadcasts?page_number=${pagina}&page_size=${TAMANHO_PAGINA_BROADCASTS_WATI}`;
+        const resposta = await watiRequisicao(url, 'GET');
+
+        if (!resposta.ok) {
+            erro = achatarErroWati(resposta.dados && (resposta.dados.message || resposta.dados.error))
+                || `HTTP ${resposta.status}`;
+            break;
+        }
+
+        const dados = resposta.dados || {};
+        const lista = Array.isArray(dados.broadcasts) ? dados.broadcasts
+            : Array.isArray(dados.data) ? dados.data
+                : Array.isArray(dados) ? dados : [];
+        if (!lista.length) break;
+
+        lista.forEach((item) => itens.push(item));
+
+        const total = Number(dados.total);
+        if (Number.isFinite(total) ? itens.length >= total : lista.length < TAMANHO_PAGINA_BROADCASTS_WATI) break;
+    }
+
+    cacheListaBroadcastsWati = { em: agora, itens, erro };
+    return cacheListaBroadcastsWati;
+}
+
+/* Detalhe de uma campanha da Wati: é onde vêm entregues, lidos e falhas. */
+async function detalheBroadcastWati(id) {
+    const chave = String(id || '');
+    if (!chave) return null;
+
+    const guardado = cacheDetalheBroadcastWati.get(chave);
+    if (guardado && Date.now() - guardado.em < TTL_DETALHE_BROADCAST_WATI) return guardado.item;
+
+    const resposta = await watiRequisicao(`${WATI_HOST}/api/ext/v3/broadcasts/${encodeURIComponent(chave)}`, 'GET');
+    if (!resposta.ok || !resposta.dados) return null;
+
+    const item = resposta.dados.broadcast || resposta.dados.data || resposta.dados;
+    if (!item || typeof item !== 'object') return null;
+
+    cacheDetalheBroadcastWati.set(chave, { em: Date.now(), item });
+    return item;
+}
+
+/* Lista da Wati já com as estatísticas de cada campanha (o detalhe completa
+   o que a listagem não manda, em lotes de 5 para não pesar). */
+async function broadcastsWatiComEstatisticas(forcar) {
+    const lista = await listarBroadcastsWati(forcar);
+
+    const semNumeros = lista.itens
+        .filter((item) => item && item.id && !item.statistics)
+        .slice(0, BROADCASTS_COM_DETALHE_POR_CONSULTA);
+
+    for (let inicio = 0; inicio < semNumeros.length; inicio += 5) {
+        const lote = semNumeros.slice(inicio, inicio + 5);
+        const detalhes = await Promise.all(lote.map((item) => detalheBroadcastWati(item.id)));
+        let aproveitados = 0;
+
+        detalhes.forEach((detalhe, posicao) => {
+            if (!detalhe) return;
+
+            aproveitados += 1;
+            lote[posicao].statistics = detalhe.statistics || {};
+            if (!lote[posicao].name && detalhe.name) lote[posicao].name = detalhe.name;
+        });
+
+        /* Nenhum detalhe veio (token sem permissão, Wati lenta): não insiste
+           nos próximos lotes — o painel usa o que já tem. */
+        if (!aproveitados) break;
+    }
+
+    return lista;
+}
+
+/* Números oficiais da Wati por campanha do painel. Rota separada da lista
+   para a tela abrir rápido mesmo quando a Wati está lenta ou fora do ar. */
+app.get('/api/campanhas/wati', exigirAdmin, async (req, res) => {
+    if (!watiConfigurada()) {
+        return res.json({
+            configurada: false,
+            mensagem: 'Wati não configurada neste ambiente: os números vêm só dos eventos do webhook.',
+            campanhas: {},
+            atualizado_em: null
+        });
+    }
+
+    try {
+        const forcar = String(req.query.forcar || '') === '1';
+        const campanhas = await banco.listarCampanhas();
+        const wati = await broadcastsWatiComEstatisticas(forcar);
+
+        res.json({
+            configurada: true,
+            atualizado_em: new Date(wati.em || Date.now()).toISOString(),
+            broadcasts: wati.itens.length,
+            erro: wati.erro || '',
+            campanhas: vincularEstatisticasWati(campanhas, wati.itens)
+        });
+    } catch (erro) {
+        console.error('Erro ao cruzar campanhas com a Wati:', erro.message);
+        res.status(500).json({ success: false, message: 'Erro ao consultar a Wati.' });
+    }
+});
 
 app.get('/api/campanhas', exigirAdmin, async (req, res) => {
     try {
@@ -3824,7 +4514,17 @@ async function processarEventoWati(payload) {
     return registro;
 }
 
+/* Webhook não tem login: o teto por IP evita que um POST em rajada (falso ou
+   de um cliente descontrolado) encha a tabela de mensagens/eventos. */
+const limiteDoWebhook = loginSeguranca.criarLimitadorDeRequisicoes({ janelaMs: 60 * 1000, maximo: 120 });
+
 app.post('/webhook', async (req, res) => {
+    const limite = limiteDoWebhook.consumir(loginSeguranca.ipDoCliente(req));
+    if (!limite.liberado) {
+        res.setHeader('Retry-After', String(Math.ceil(limite.esperarMs / 1000)));
+        return res.status(429).json({ success: false, message: 'Muitos eventos em pouco tempo.' });
+    }
+
     // Exige ?token=... (ou header x-webhook-secret) quando o token está ativo.
     const esperado = segredoWebhookEsperado();
     const recebido = req.query.token || req.get('x-webhook-secret') || '';
@@ -3863,12 +4563,61 @@ app.post('/webhook', async (req, res) => {
 // ---------------------------------------------------------
 // INICIALIZAÇÃO (banco -> segredo do JWT -> porta)
 // ---------------------------------------------------------
+
+/* ---------------------------------------------------------
+   CONFERÊNCIA DE BOOT
+   ---------------------------------------------------------
+   Conta com a senha do seed (`123456`) é o furo mais fácil de
+   explorar que existe: o e-mail do admin está escrito no código
+   e a senha é a mais comum do mundo. O log grita no boot e o
+   admin vê a lista em /api/health (só com sessão de admin).
+   --------------------------------------------------------- */
+const SENHAS_DE_EXEMPLO = ['123456', 'senha123', 'admin123'];
+let senhasDeExemploEmUso = [];
+
+async function conferirSenhasDeExemplo() {
+    const encontrados = [];
+
+    try {
+        const usuarios = await banco.listarUsuarios();
+
+        for (const resumo of usuarios) {
+            const usuario = await banco.buscarUsuarioPorEmail(resumo.email);
+            if (!usuario || !usuario.senha_hash) continue;
+
+            const fraca = SENHAS_DE_EXEMPLO.some((tentativa) => verificarSenha(tentativa, usuario.senha_hash));
+            if (fraca) encontrados.push(usuario.email);
+        }
+    } catch (erro) {
+        console.error('Não foi possível conferir as senhas de exemplo:', erro.message);
+        return [];
+    }
+
+    senhasDeExemploEmUso = encontrados;
+
+    if (encontrados.length) {
+        console.warn('');
+        console.warn('==================================================');
+        console.warn(' ATENCAO: conta(s) com senha de exemplo');
+        encontrados.forEach((email) => console.warn(` - ${email}`));
+        console.warn(' Troque agora: Painel -> Usuarios -> Nova senha');
+        console.warn('==================================================');
+        console.warn('');
+    } else {
+        console.log('Senhas de exemplo: nenhuma conta usa senha padrao.');
+    }
+
+    return encontrados;
+}
+
 async function iniciarServidor() {
     try {
         await banco.prepararBanco();
     } catch (erro) {
         console.error('Erro ao preparar o banco:', erro.message);
     }
+
+    await conferirSenhasDeExemplo();
 
     const segredo = await carregarSegredoJwt();
     JWT_SECRET = segredo.valor;
@@ -3881,6 +4630,13 @@ async function iniciarServidor() {
         console.warn('           Recomendado: defina JWT_SECRET no Render para manter o segredo fora do banco.');
     } else {
         console.warn('JWT_SECRET: variável ausente e banco indisponível - segredo temporário (sessões caem ao reiniciar).');
+    }
+
+    if (TOTP_SEGREDO) {
+        const alvos = TOTP_EMAILS.length ? TOTP_EMAILS.join(', ') : 'todos os admins';
+        console.log(`2FA: exigindo código do autenticador para ${alvos}.`);
+    } else {
+        console.warn('2FA: desligado. Rode "node gerar-2fa.js" e defina TOTP_SEGREDO no Render.');
     }
 
     if (WEBHOOK_SECRET_ENV) {
@@ -3933,6 +4689,10 @@ module.exports = {
     valorDoContato,
     normalizarParametrosTemplate,
     rotuloBroadcastWati,
+    estatisticasBroadcastWati,
+    chaveNomeBroadcast,
+    indexarBroadcastsWati,
+    vincularEstatisticasWati,
     deduplicarContatosPorTelefone,
     montarDestinatariosTemplate,
     corpoEnvioTemplateWati,

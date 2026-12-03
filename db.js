@@ -711,10 +711,31 @@ function criarBancoPostgres() {
                 `SELECT c.id, c.nome, c.mensagem, c.canal, c.template_nome, c.template_idioma,
                         c.intervalo_ms, c.status, c.total, c.enviados, c.falhas,
                         c.vendedor_email, c.vendedor_nome,
+                        c.criado_por_email, c.criado_por_nome,
                         c.criado_em, c.atualizado_em,
                         (SELECT COUNT(*)::int FROM campanha_envios e
-                          WHERE e.campanha_id = c.id AND e.status IN ('pendente', 'enviando')) AS pendentes
+                          WHERE e.campanha_id = c.id AND e.status IN ('pendente', 'enviando')) AS pendentes,
+                        COALESCE(ev.entregues, 0)::int AS entregues,
+                        COALESCE(ev.lidos, 0)::int AS lidos
                    FROM campanhas c
+                   LEFT JOIN (
+                        /* A Wati manda delivered/read pelo webhook (não no contador
+                           da campanha): o total por campanha sai daqui, casando pelo
+                           nome que a própria Wati devolve no evento. O broadcast é
+                           criado com o nome da campanha higienizado (espaço e acento
+                           viram "_"), então o evento pode chegar nas duas formas. */
+                        SELECT lower(campanha) AS nome,
+                               COUNT(DISTINCT telefone) FILTER (
+                                   WHERE tipo IN ('delivered', 'read') OR status IN ('delivered', 'read')
+                               ) AS entregues,
+                               COUNT(DISTINCT telefone) FILTER (
+                                   WHERE tipo = 'read' OR status = 'read'
+                               ) AS lidos
+                          FROM eventos_wati
+                         WHERE campanha IS NOT NULL AND campanha <> ''
+                      GROUP BY lower(campanha)
+                   ) ev ON ev.nome = lower(c.nome)
+                         OR ev.nome = lower(substring(regexp_replace(c.nome, '[^a-zA-Z0-9_-]+', '_', 'g'), 1, 60))
                   ORDER BY c.criado_em DESC
                   LIMIT 50`
             );
@@ -1583,13 +1604,64 @@ function criarBancoMemoria() {
         },
 
         async listarCampanhas() {
+            // delivered/read chegam pelo webhook (eventos_wati) com o nome da
+            // campanha: somamos por nome para mostrar entregues/lidos no painel.
+            const porNome = new Map();
+
+            /* O broadcast na Wati usa o nome da campanha higienizado (espaço e
+               acento viram "_"): indexamos as duas formas para o evento casar
+               com a campanha em qualquer uma delas. */
+            const apelidos = (nome) => {
+                const limpo = String(nome || '').trim().toLowerCase();
+                if (!limpo) return [];
+
+                const rotulo = limpo.replace(/[^\w-]+/g, '_').slice(0, 60);
+                return rotulo && rotulo !== limpo ? [limpo, rotulo] : [limpo];
+            };
+
+            eventosWati.forEach((evento) => {
+                const nome = String(evento.campanha || '').trim().toLowerCase();
+                if (!nome) return;
+
+                const tipo = String(evento.tipo || '').toLowerCase();
+                const status = String(evento.status || '').toLowerCase();
+                const telefone = String(evento.telefone || '');
+
+                /* O mesmo evento entra nas duas formas do nome (a que veio e o
+                   rótulo higienizado), então a campanha acha os dois grupos. */
+                apelidos(nome).forEach((chave) => {
+                    if (!porNome.has(chave)) porNome.set(chave, { entregues: new Set(), lidos: new Set() });
+                    const resumo = porNome.get(chave);
+
+                    if (tipo === 'delivered' || tipo === 'read' || status === 'delivered' || status === 'read') {
+                        resumo.entregues.add(telefone);
+                    }
+                    if (tipo === 'read' || status === 'read') resumo.lidos.add(telefone);
+                });
+            });
+
             return campanhas
                 .slice()
                 .sort((a, b) => new Date(b.criado_em) - new Date(a.criado_em))
                 .slice(0, 50)
-                .map((c) => Object.assign({}, c, {
-                    pendentes: envios.filter((e) => e.campanha_id === c.id && (e.status === 'pendente' || e.status === 'enviando')).length
-                }));
+                .map((c) => {
+                    // Junta os grupos do nome e do rótulo do broadcast (sem repetir telefone).
+                    const resumo = { entregues: new Set(), lidos: new Set() };
+
+                    apelidos(c.nome).forEach((chave) => {
+                        const achado = porNome.get(chave);
+                        if (!achado) return;
+
+                        achado.entregues.forEach((telefone) => resumo.entregues.add(telefone));
+                        achado.lidos.forEach((telefone) => resumo.lidos.add(telefone));
+                    });
+
+                    return Object.assign({}, c, {
+                        pendentes: envios.filter((e) => e.campanha_id === c.id && (e.status === 'pendente' || e.status === 'enviando')).length,
+                        entregues: resumo.entregues.size,
+                        lidos: resumo.lidos.size
+                    });
+                });
         },
 
         async atualizarStatusCampanha(id, status) {

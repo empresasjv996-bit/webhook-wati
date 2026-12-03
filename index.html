@@ -476,8 +476,41 @@
                     </div>
 
                     <div class="screen-panel">
-                        <h3 style="font-size: 1.05rem; margin-bottom: 6px;">Campanhas</h3>
-                        <p style="color: var(--text-muted); font-size: 0.8rem; margin-bottom: 14px;">Progresso em tempo real. Pause ou cancele quando quiser.</p>
+                        <div class="campanhas-painel-topo">
+                            <div>
+                                <h3>Campanhas enviadas</h3>
+                                <p>Quem enviou, quando enviou e a estatística de entrega e leitura. Pause ou cancele quando quiser.</p>
+                            </div>
+                        </div>
+
+                        <div class="filtro-campanhas-linha">
+                            <div class="filtro-conversas filtro-campanhas">
+                                <label for="filtro-campanhas-autor">👤 Analisar envios de</label>
+                                <select id="filtro-campanhas-autor" class="form-control" title="Mostrar só as campanhas enviadas pelo colaborador escolhido" onchange="filtrarCampanhasPorAutor(this.value)">
+                                    <option value="">Todos os colaboradores</option>
+                                </select>
+                            </div>
+
+                            <div class="filtro-conversas filtro-campanhas">
+                                <label for="filtro-campanha-id">🔎 Ver campanha</label>
+                                <select id="filtro-campanha-id" class="form-control" title="Escolha a campanha que você quer analisar" onchange="filtrarCampanhaPorId(this.value)" disabled>
+                                    <option value="">Todas as campanhas</option>
+                                </select>
+                            </div>
+                        </div>
+
+                        <div class="campanhas-resumo" id="campanhas-resumo" aria-label="Estatísticas de envio">
+                            <div class="resumo-chip"><span>Campanhas</span><strong id="resumo-campanhas">0</strong></div>
+                            <div class="resumo-chip enviados"><span>Enviados</span><strong id="resumo-enviados">0</strong></div>
+                            <div class="resumo-chip entregues"><span>Entregues</span><strong id="resumo-entregues">0</strong></div>
+                            <div class="resumo-chip lidos"><span>Lidos</span><strong id="resumo-lidos">0</strong></div>
+                            <div class="resumo-chip falhas"><span>Falhas</span><strong id="resumo-falhas">0</strong></div>
+                        </div>
+
+                        <div class="campanhas-wati-status">
+                            <span id="campanhas-wati-selo">📡 Wati: consultando as estatísticas...</span>
+                            <button class="btn-mini" type="button" onclick="atualizarEstatisticasWati(this)">🔄 Atualizar Wati</button>
+                        </div>
 
                         <div id="campanhas-lista" class="campanhas-lista">
                             <p class="vazio">Carregando campanhas...</p>
@@ -768,7 +801,7 @@
 
                         <div class="form-group">
                             <label>Senha</label>
-                            <input id="usuario-senha" class="form-control" type="password" placeholder="mínimo 6 caracteres">
+                            <input id="usuario-senha" class="form-control" type="password" minlength="8" placeholder="mínimo 8 caracteres">
                         </div>
 
                         <div class="form-group">

@@ -522,9 +522,73 @@ tr:hover td { background: rgba(0, 255, 128, 0.03); }
 .campanha-status.cancelada { color: #ff9b9b; border-color: rgba(255, 68, 68, 0.4); background: rgba(255, 68, 68, 0.12); }
 .progresso { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
 .progresso span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #00ff80, #00c46a); transition: width 0.4s ease; }
-.campanha-numeros { display: flex; justify-content: space-between; gap: 10px; font-size: 0.76rem; color: var(--text-muted); }
+.campanha-numeros { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.76rem; color: var(--text-muted); }
 .campanha-numeros strong { color: #fff; }
+.campanha-numeros .numero-entregue strong { color: #7CFFB2; }
+.campanha-numeros .numero-lido strong { color: #9fd8ff; }
+
+/* Números oficiais da Wati, logo abaixo dos números do webhook */
+.campanha-wati {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
+    font-size: 0.76rem; color: var(--text-muted);
+    border-top: 1px dashed rgba(255, 255, 255, 0.1); padding-top: 9px;
+}
+.campanha-wati strong { color: #fff; }
+.campanha-wati .numero-entregue strong { color: #7CFFB2; }
+.campanha-wati .numero-lido strong { color: #9fd8ff; }
+.selo-wati {
+    font-size: 0.56rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+    color: #7CFFB2; border: 1px solid rgba(0, 255, 128, 0.4);
+    background: rgba(0, 255, 128, 0.1); border-radius: 999px; padding: 2px 8px;
+}
+.selo-local {
+    font-size: 0.56rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-muted); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px;
+}
 .campanha-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Campanhas enviadas: filtro por colaborador + estatísticas de envio */
+.campanhas-painel-topo { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+.campanhas-painel-topo h3 { font-size: 1.05rem; margin: 0 0 4px; }
+.campanhas-painel-topo p { color: var(--text-muted); font-size: 0.78rem; margin: 0; line-height: 1.45; }
+.filtro-campanhas { margin-bottom: 12px; }
+
+/* Os dois filtros do painel: colaborador e campanha, lado a lado */
+.filtro-campanhas-linha { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+.filtro-campanhas-linha .filtro-campanhas { margin-bottom: 0; }
+.campanhas-wati-status {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin: -4px 0 14px; font-size: 0.72rem; color: var(--text-muted);
+}
+.campanhas-wati-status #campanhas-wati-selo { font-weight: 700; }
+
+.campanhas-resumo {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(76px, 1fr)); gap: 8px;
+    margin-bottom: 16px;
+}
+.resumo-chip {
+    display: flex; flex-direction: column; gap: 2px; text-align: center;
+    padding: 9px 8px; border-radius: 12px;
+    background: rgba(0, 0, 0, 0.28); border: 1px solid var(--border);
+}
+.resumo-chip span { font-size: 0.56rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-muted); }
+.resumo-chip strong { font-size: 1.02rem; font-weight: 800; color: #fff; line-height: 1.1; }
+.resumo-chip.enviados strong { color: var(--green); }
+.resumo-chip.entregues strong { color: #7CFFB2; }
+.resumo-chip.lidos strong { color: #9fd8ff; }
+.resumo-chip.falhas strong { color: #ff9b9b; }
+
+/* Cabeçalho de cada colaborador na lista (agrupamento das campanhas) */
+.campanha-grupo {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    padding: 9px 12px; border-radius: 10px;
+    background: rgba(0, 255, 128, 0.06); border: 1px solid rgba(0, 255, 128, 0.22);
+}
+.campanha-grupo span { font-size: 0.78rem; font-weight: 800; color: #fff; }
+.campanha-grupo small { font-size: 0.68rem; font-weight: 700; color: var(--text-muted); }
+
+/* Autor + hora do envio dentro do cartão */
+.campanha-meta { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 0.71rem; color: var(--text-muted); }
 
 /* Direcionamento dos leads (campanha -> vendedor) */
 .campanha-destino {
@@ -539,6 +603,20 @@ tr:hover td { background: rgba(0, 255, 128, 0.03); }
     padding: 6px 10px; cursor: pointer;
 }
 .campanha-destino-select:disabled { opacity: 0.6; cursor: wait; }
+
+@media (max-width: 560px) {
+    /* Painel de envio no celular: indicadores em duas linhas e cartão empilhado */
+    .campanhas-painel-topo { flex-direction: column; gap: 6px; }
+    .campanhas-resumo { grid-template-columns: repeat(3, 1fr); }
+.filtro-campanhas-linha { grid-template-columns: 1fr; }
+    .resumo-chip strong { font-size: 0.95rem; }
+    .campanha-grupo { flex-direction: column; align-items: flex-start; gap: 2px; }
+    .campanha-meta { font-size: 0.68rem; gap: 2px 10px; }
+    .campanha-numeros { font-size: 0.72rem; gap: 4px 10px; }
+    .campanha-destino { flex-direction: column; align-items: stretch; gap: 6px; }
+    .campanha-destino > span { white-space: normal; }
+    .campanha-destino-select { width: 100%; max-width: none; }
+}
 
 /* =========================================================
    AVISOS (TOASTS) E INDICADOR SSE

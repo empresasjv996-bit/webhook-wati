@@ -23,8 +23,10 @@ Ordem de preferência usada no boot:
 3. Segredo temporário em memória — só acontece se o banco estiver fora do ar;
    nesse caso as sessões caem a cada reinício.
 
-O campo `configurado.jwtSecretOrigem` do `GET /api/health` mostra qual caminho
-está em uso: `env`, `banco` ou `temporario`.
+O `GET /api/health` só devolve a origem do segredo (`env`, `banco` ou
+`temporario`) quando quem chama tem **sessão de admin**; para o público fica
+apenas `ok`, `modoDemo`, `uptimeSegundos` e o estado do webhook. No boot, o
+log do Render diz qual caminho está em uso.
 
 Para gerar uma chave (copie o valor e cole no Render):
 
@@ -87,7 +89,7 @@ try { Invoke-WebRequest -Method Post -Uri 'https://webhook-wati.onrender.com/web
 O `express.static` roda com **lista branca** (`ARQUIVOS_PUBLICOS`, no topo do
 `index.js`). Só estes arquivos são públicos:
 
-`index.html`, `app.js`, `style.css`, `login.html`, `login.css`,
+`index.html`, `app.js`, `style.css`, `login.html`, `login.css`, `login.js`,
 `colaborador.html`, `colaborador.css`, `colaborador.js`,
 `logo-qgc.png.jpeg`, `favicon.ico`.
 
@@ -107,6 +109,176 @@ Todo o resto responde `404` — inclusive `index.js`, `db.js`, `senha.js`,
   catch { "$_ -> $($_.Exception.Response.StatusCode.value__)" }
 }
 ```
+
+## Login (tentativas, sessão e cabeçalhos)
+
+Regras do `POST /api/login` (módulo `login-seguranca.js`):
+
+- **5 erros na mesma conta** → bloqueio de 1 min, dobrando até 1 h. O teto por
+  IP é de **25 erros** (IP compartilhado de escritório/VPN não pode derrubar o
+  time inteiro). Enquanto bloqueado a rota responde `429` + `Retry-After`.
+- A resposta é **sempre a mesma frase** (`E-mail ou senha incorretos.`) para
+  senha errada, e-mail inexistente e usuário desativado. O motivo real vai para
+  a **Auditoria**, junto com IP e user-agent.
+- Quando o e-mail não existe, o servidor gasta o mesmo tempo de `scrypt` (hash
+  descartável) — sem isso, dava para descobrir conta válida pelo cronômetro.
+- O cookie `qgc_token` é `HttpOnly`, `SameSite=Lax`, `Path=/`, com `Secure`
+  quando a conexão é HTTPS (no Render sempre é) e validade de 8 h.
+- O JWT carrega `jti`: o **logout revoga aquele token na hora**. A lista de
+  revogados fica na memória do processo; se o processo reiniciar, a sessão
+  continua segura porque cada requisição relê o usuário no banco (ver
+  "Sessão com impressão digital" abaixo).
+- POST/PATCH/DELETE em `/api` respondem `403` quando `Origin` ou
+  `Sec-Fetch-Site` apontam para outro site (CSRF).
+
+Cabeçalhos em todas as respostas: `X-Content-Type-Options: nosniff`,
+`Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy`,
+`Cross-Origin-Opener-Policy` e HSTS (só quando a requisição é HTTPS).
+
+- `/login`: CSP estrita (`script-src 'self'`, sem inline) e
+  `Cache-Control: no-store`.
+- `/`, `/admin`, `/colaborador`: CSP `CSP_PAINEL` — libera inline (o painel
+  ainda usa `onclick=` e monta HTML por template), mas fecha o que importa:
+  `base-uri 'none'`, `form-action 'self'`, `frame-ancestors 'none'`,
+  `object-src 'none'` e `connect-src 'self'` (script injetado não consegue
+  mandar dado para fora). Também `Cache-Control: no-store`.
+- `/api/*`: `Cache-Control: no-store` em toda resposta.
+
+**Pendência conhecida:** enquanto `index.html`/`app.js` tiverem `onclick` e
+`innerHTML` com texto de terceiro, a CSP do painel não pode usar
+`script-src 'self'`. A próxima rodada é trocar `onclick` por
+`addEventListener` e `innerHTML` por `textContent`/`escaparHtml`; só então
+`'unsafe-inline'` sai.
+
+### Contas iniciais
+
+O seed do `db.js` cria `admin@qgcteam.com`, `colaborador@qgcteam.com` e
+`vendedor@qgcteam.com` com a senha `123456`. **Troque as três em Usuários no
+primeiro acesso** (a política agora exige 8+ caracteres e recusa senha comum).
+
+O acesso de emergência com senha fixa que existia dentro do `/api/login` foi
+**removido**: ele liberava admin justamente quando a consulta ao banco falhava,
+ou seja, qualquer erro de banco abria o painel.
+
+### Conferindo
+
+```powershell
+$r = Invoke-WebRequest https://webhook-wati.onrender.com/login -UseBasicParsing
+$r.Headers.GetEnumerator() |
+  Where-Object { $_.Key -match 'Content-Security|X-Frame|Content-Type-Options|Referrer|Strict' }
+```
+
+```powershell
+# 6 senhas erradas: as 4 primeiras dão 401, a partir da 5ª vem 429
+1..6 | ForEach-Object {
+  try {
+    Invoke-RestMethod -Method Post -Uri 'https://webhook-wati.onrender.com/api/login' `
+      -ContentType 'application/json' -Body '{"email":"teste@qgcteam.com","senha":"errada"}'
+  } catch { "$_ -> $($_.Exception.Response.StatusCode.value__)" }
+}
+```
+
+## Segundo fator do admin (2FA)
+
+O login do administrador pode exigir, além da senha, um código de 6 dígitos do
+celular (Google Authenticator, Authy, 1Password, Microsoft Authenticator). É
+TOTP padrão (RFC 6238), implementado em `login-seguranca.js` com o `crypto` do
+Node — nenhuma dependência nova.
+
+### Ligando
+
+```powershell
+node gerar-2fa.js admin@qgcteam.com
+```
+
+O script imprime o **segredo** (base32), um link `otpauth://` para ler o QR no
+celular e as duas linhas para colar no Environment do Render.
+
+| variável | valor |
+| --- | --- |
+| `TOTP_SEGREDO` | segredo gerado (obrigatório para ligar o 2FA) |
+| `TOTP_EMAILS` | e-mails que exigem código, separados por vírgula (opcional) |
+
+Sem `TOTP_EMAILS`, **todo usuário com papel admin** é obrigado a informar o
+código. Com `TOTP_EMAILS`, só os e-mails listados.
+
+Regras que o servidor aplica:
+
+- senha certa + código errado/ausente → `401` com `precisaCodigo: true` (a tela
+  só mostra o campo do código nesse momento);
+- o código vale 30 s, com tolerância de ±30 s para relógio de celular;
+- o **mesmo código não entra duas vezes** (código visto na tela/log não serve);
+- erro de código entra na mesma trava de tentativas do login (5 erros = 1 min),
+  então adivinhar 6 dígitos não é viável;
+- sem `TOTP_SEGREDO` o painel continua só com senha e o log do boot avisa
+  `2FA: desligado`.
+
+### Conferindo
+
+```powershell
+# deve responder 401 com "precisaCodigo": true
+Invoke-RestMethod -Method Post -Uri 'https://webhook-wati.onrender.com/api/login' `
+  -ContentType 'application/json' -Body '{"email":"admin@qgcteam.com","senha":"SUA_SENHA"}'
+```
+
+## Sessão com impressão digital
+
+O token leva um resumo (SHA-256 truncado) do hash da senha do momento do login.
+A cada requisição o servidor relê o usuário (cache de 15 s) e derruba a sessão
+quando:
+
+- o usuário foi **excluído**;
+- o usuário foi **desativado**;
+- a **senha** mudou (inclusive pelo botão "Nova senha" do admin);
+- o **papel** mudou (admin → colaborador).
+
+O papel usado nas rotas é sempre o do **banco**, nunca o do token. Antes disso,
+desativar alguém no painel não expulsava a pessoa: a sessão seguia valendo até
+o `exp` (8 h).
+
+## Limite de requisições
+
+| rota | teto por IP | janela |
+| --- | --- | --- |
+| `/api/*` | 300 | 1 min |
+| `/webhook` | 120 | 1 min |
+
+Estourou → `429` + `Retry-After`. O painel faz polling de presença a cada 30 s,
+então 300/min dá folga para uma pessoa usando o sistema; o teto existe para
+cortar varredura de contatos e rajada que esgota o pool do Postgres. O contador
+fica na memória do processo (mesma escolha do controle de presença): reiniciou
+o Render, o contador zera.
+
+## Contas com senha de exemplo
+
+No boot o servidor testa `123456`, `senha123` e `admin123` contra todas as
+contas e grita no log:
+
+```
+==================================================
+ ATENCAO: conta(s) com senha de exemplo
+ - admin@qgcteam.com
+==================================================
+```
+
+A mesma lista aparece em `/api/health` (`seguranca.senhasDeExemplo`).
+
+## Smoke test da blindagem
+
+Com o servidor em modo demo e 2FA ligado:
+
+```powershell
+$env:MODO_DEMO='1'; $env:PORT='3211'
+$env:TOTP_SEGREDO='<segredo>'; $env:TOTP_EMAILS='admin@qgcteam.com'
+node index.js            # uma janela
+node smoke-blindagem.js  # outra janela
+```
+
+`smoke-blindagem.js` confere 21 pontos: senha sem código, código errado, código
+certo, reuso do código, rota fechada sem cookie, `/api/health`, cache, CSP de
+`/login` e `/admin`, sessão do colaborador morrendo ao ser desativado, CSRF e o
+`429` da rajada. Os testes unitários ficam em `test-painel-seguro.js`, que roda
+junto no `npm test` (inclui os vetores oficiais do RFC 6238).
 
 ## Isolamento dos colaboradores
 
@@ -171,3 +343,9 @@ depois.
 As contas criadas no primeiro boot usam `123456` (`admin@qgcteam.com`,
 `colaborador@qgcteam.com`, `vendedor@qgcteam.com`). Troque em **Usuários** no
 painel admin e apague/desative quem não usa mais.
+
+A política de senha (em `login-seguranca.js`) recusa menos de 8 caracteres,
+senhas comuns (`123456`, `senha123`, `qwerty`...), sequências/repetições e
+senha igual ao e-mail ou ao nome. Vale para criar usuário e para **Nova senha**
+no painel. Cada login e cada falha de login entram em **Auditoria** com IP e
+user-agent; 5 erros na mesma conta bloqueiam novas tentativas por 1 min.

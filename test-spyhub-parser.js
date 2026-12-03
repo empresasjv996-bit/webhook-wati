@@ -12,6 +12,7 @@
 
 const assert = require('assert');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const parser = require('./spyhub-parser');
@@ -357,24 +358,58 @@ console.log('OK - spyhub: diferença de texto (evita "não encontrado" das instr
 
 /* ---------- módulos de consulta: troca automática quando a cota estoura ---------- */
 
-assert.strictEqual(spyhub.MODULOS.length, 3, 'três módulos de consulta');
-assert.deepStrictEqual(spyhub.MODULOS.map((modulo) => modulo.url), [
+assert.ok(spyhub.MODULOS.length >= 8,
+    'os oito módulos curados sempre entram (o mapa do painel pode acrescentar mais)');
+
+/* a ordem curada é o padrão; `SPYHUB_MODULOS_URLS` (ambiente ou .env) pode trocá-la,
+   então esta conferência neutraliza a variável (lista vazia) e olha a lista curada */
+const modulosUrlAntes = process.env.SPYHUB_MODULOS_URLS;
+
+process.env.SPYHUB_MODULOS_URLS = ' ';
+const ordemCurada = spyhub.montarModulos([]);
+if (modulosUrlAntes === undefined) delete process.env.SPYHUB_MODULOS_URLS;
+else process.env.SPYHUB_MODULOS_URLS = modulosUrlAntes;
+
+assert.deepStrictEqual(ordemCurada.slice(0, 8).map((modulo) => modulo.url), [
     'https://app.spyhub.io/search/tracker',
     'https://app.spyhub.io/search/cpf-top',
+    'https://app.spyhub.io/search/localize',
+    'https://app.spyhub.io/search/completa',
+    'https://app.spyhub.io/search/cadsus',
+    'https://app.spyhub.io/search/pessoa-fisica',
+    'https://app.spyhub.io/search/avancada-pro',
     'https://app.spyhub.io/search/avancada'
-], 'ordem dos módulos: tracker -> cpf-top -> avancada');
-assert.strictEqual(spyhub.MODULOS[0].id, 'tracker', 'o Tracker é o primeiro (é o que devolve o número certo)');
+], 'ordem curada: tracker -> cpf-top -> localize -> completa -> cadsus -> pessoa-fisica -> avancada-pro -> avancada');
+assert.strictEqual(ordemCurada[0].id, 'tracker',
+    'na lista curada o Tracker é o primeiro (é o que devolve o número certo)');
+assert.strictEqual(ordemCurada[5].id, 'pessoa-fisica',
+    'a P.Física de verdade (/search/pessoa-fisica) entra como módulo de CPF');
+assert.strictEqual(ordemCurada[5].porNome, false,
+    'P.Física consulta por CPF (a aba 2 da tela), não pela busca por nome');
+assert.strictEqual(ordemCurada[7].id, 'avancada',
+    'a busca por NOME (/search/avancada) fica por último, como reserva');
+
+/* a fila viva (MODULOS) é a mesma que montarModulos() monta com a ordem configurada */
+assert.deepStrictEqual(spyhub.MODULOS.map((modulo) => modulo.url),
+    spyhub.montarModulos().map((modulo) => modulo.url),
+    'fila do motor segue a ordem configurada (SPYHUB_MODULOS_URLS no .env ou no ambiente)');
+assert.deepStrictEqual(spyhub.MODULOS.filter((modulo) => modulo.porNome).map((modulo) => modulo.id).sort(),
+    ['avancada', 'avancada-pro'], 'só os módulos sem CPF entram na reserva por nome');
 
 const situacaoModulos = spyhub.status();
-assert.strictEqual(situacaoModulos.modulos.length, 3, 'status lista os três módulos');
+assert.ok(situacaoModulos.modulos.length >= 3, 'status lista os módulos (curados + mapa)');
 assert.strictEqual(situacaoModulos.modulos[0].ativo, true, 'o primeiro módulo começa ativo');
-assert.strictEqual(situacaoModulos.moduloAtivo, 'Consulta Tracker', 'status informa o módulo ativo');
-assert.strictEqual(situacaoModulos.moduloQuota, '0/100', 'status informa a cota do módulo ativo');
+assert.ok(/^\d+\/\d+$/.test(situacaoModulos.moduloQuota), 'status informa a cota do módulo ativo (selo X/Y)');
 
 assert.deepStrictEqual(spyhub.quotaDoTexto('Consultas usadas 12/100'), { usadas: 12, total: 100 },
     'lê o selo usadas/total');
 assert.strictEqual(spyhub.quotaDoTexto('Data 01/02/2024 sem selo'), null,
     'data 01/02 não é confundida com selo de cota');
+assert.strictEqual(spyhub.quotaDoTexto('03/12/2026 00:24'), null,
+    'o relógio do topo (dd/mm/aaaa) não vira selo 3/12');
+const RELOGIO_COM_SALDO = ['03/12/2026 00:24', 'SALDO', '0 / 100'].join(String.fromCharCode(10));
+assert.deepStrictEqual(spyhub.quotaDoTexto(RELOGIO_COM_SALDO), { usadas: 0, total: 100 },
+    'com a data descartada, o selo de verdade (0/100) é o escolhido');
 assert.strictEqual(spyhub.quotaDoTexto('sem selo nenhum'), null, 'sem selo devolve null');
 
 /* tela com os três selos (como a lista de módulos do print): cada um acha o seu */
@@ -384,12 +419,28 @@ const TELA_MODULOS = [
     '0 / 100', 'CONSULTA CPF TOP'
 ].join('\n');
 
-assert.deepStrictEqual(spyhub.quotaDoTexto(TELA_MODULOS, spyhub.MODULOS[0].chaves), { usadas: 0, total: 100 },
+const moduloTracker = spyhub.MODULOS.find((modulo) => modulo.id === 'tracker');
+const moduloCpfTop = spyhub.MODULOS.find((modulo) => modulo.id === 'cpf-top');
+const moduloReserva = spyhub.MODULOS.find((modulo) => modulo.id === 'pessoa-fisica');
+
+assert.ok(moduloTracker && moduloCpfTop && moduloReserva, 'Tracker, CPF TOP e P.Física continuam na fila');
+assert.strictEqual(moduloReserva.porNome, false,
+    'P.Física na fila é consulta por CPF (não é mais a busca por nome)');
+
+assert.deepStrictEqual(spyhub.quotaDoTexto(TELA_MODULOS, moduloTracker.chaves), { usadas: 0, total: 100 },
     'Tracker lê o próprio selo (0/100), não o 100/100 do vizinho');
-assert.deepStrictEqual(spyhub.quotaDoTexto(TELA_MODULOS, spyhub.MODULOS[1].chaves), { usadas: 0, total: 100 },
+assert.deepStrictEqual(spyhub.quotaDoTexto(TELA_MODULOS, moduloCpfTop.chaves), { usadas: 0, total: 100 },
     'CPF TOP lê o próprio selo (0/100)');
-assert.deepStrictEqual(spyhub.quotaDoTexto(TELA_MODULOS, spyhub.MODULOS[2].chaves), { usadas: 100, total: 100 },
-    'P.Física (reserva) lê o próprio selo (100/100)');
+assert.deepStrictEqual(spyhub.quotaDoTexto(TELA_MODULOS, moduloReserva.chaves), { usadas: 100, total: 100 },
+    'P.Física lê o próprio selo (100/100) da lista "CONSULTA P.FÍSICA"');
+
+/* cada módulo novo procura o próprio nome no selo */
+assert.deepStrictEqual(spyhub.quotaDoTexto('5 / 12\nCONSULTA LOCALIZE', ['consulta localize']), { usadas: 5, total: 12 },
+    'selo da Consulta Localize é lido pelo próprio nome');
+assert.deepStrictEqual(spyhub.quotaDoTexto('7 / 12\nCONSULTA CADSUS', ['consulta cadsus']), { usadas: 7, total: 12 },
+    'selo da Consulta CADSUS é lido pelo próprio nome');
+assert.deepStrictEqual(spyhub.quotaDoTexto('9 / 12\nCONSULTA P.FÍSICA PRO', ['consulta p.fisica pro']), { usadas: 9, total: 12 },
+    'P.Física PRO não é confundida com a P.Física simples');
 
 assert.strictEqual(spyhub.textoIndicaLimite('Você atingiu o limite de consultas diárias'), true,
     'aviso de limite na página é reconhecido');
@@ -397,26 +448,29 @@ assert.strictEqual(spyhub.textoIndicaLimite('Limite de 100 consultas por dia'), 
     'texto de ajuda com a palavra limite não marca o módulo como esgotado');
 
 const modulosDoMotor = spyhub.modulosDoMotor();
-assert.strictEqual(modulosDoMotor.length, 3, 'motor guarda o estado dos três módulos');
+assert.strictEqual(modulosDoMotor.length, spyhub.MODULOS.length, 'motor guarda o estado de cada módulo');
 
-/* estourou o primeiro: o próximo assume; todos estourados: a consulta para */
+/* estourou um módulo: o próximo da fila assume; todos estourados: a consulta para */
+modulosDoMotor.forEach((modulo) => spyhub.liberarModulo(modulo, null));
 spyhub.esgotarModulo(modulosDoMotor[0], 'selo 100/100');
-assert.deepStrictEqual(spyhub.modulosDisponiveis().map((modulo) => modulo.id), ['cpf-top', 'avancada'],
-    'Tracker estourado -> segue com CPF TOP e depois P.Física');
 
-spyhub.esgotarModulo(modulosDoMotor[1], 'selo 100/100');
-spyhub.esgotarModulo(modulosDoMotor[2], 'selo 100/100');
+const restantes = spyhub.modulosDisponiveis().map((modulo) => modulo.id);
+assert.strictEqual(restantes[0], modulosDoMotor[1].id, 'módulo no limite -> o próximo da fila assume');
+assert.strictEqual(restantes.length, modulosDoMotor.length - 1, 'a fila perde só o módulo esgotado');
+
+modulosDoMotor.forEach((modulo) => spyhub.esgotarModulo(modulo, 'selo 100/100'));
 assert.deepStrictEqual(spyhub.modulosDisponiveis(), [],
     'sem módulo livre a consulta para (não fica batendo à toa)');
-assert.strictEqual(spyhub.modulosDisponiveis(Date.now() + 11 * 60 * 1000).length, 3,
+assert.strictEqual(spyhub.modulosDisponiveis(Date.now() + 11 * 60 * 1000).length, modulosDoMotor.length,
     'passado o tempo de revalidação, os módulos voltam para a fila');
 
 /* o selo lido na tela manda no contador */
 modulosDoMotor.forEach((modulo) => spyhub.liberarModulo(modulo, null));
-spyhub.atualizarCota(modulosDoMotor[0], 'CONSULTA TRACKER 5 / 100');
-assert.strictEqual(modulosDoMotor[0].usadas, 5, 'selo da tela atualiza o contador do módulo');
-spyhub.atualizarCota(modulosDoMotor[0], 'sem selo na tela');
-assert.strictEqual(modulosDoMotor[0].usadas, 6, 'sem selo na tela, conta +1 consulta');
+const motorTracker = modulosDoMotor.find((modulo) => modulo.id === 'tracker');
+spyhub.atualizarCota(motorTracker, 'CONSULTA TRACKER 5 / 100');
+assert.strictEqual(motorTracker.usadas, 5, 'selo da tela atualiza o contador do módulo');
+spyhub.atualizarCota(motorTracker, 'sem selo na tela');
+assert.strictEqual(motorTracker.usadas, 6, 'sem selo na tela, conta +1 consulta');
 
 /* limpa o estado compartilhado para os próximos testes */
 modulosDoMotor.forEach((modulo) => {
@@ -433,6 +487,271 @@ assert.ok(codigoSpyhub.indexOf('function consultarNoModulo') >= 0
     'motor repete o CPF no próximo módulo quando a cota estoura');
 
 console.log('OK - spyhub: módulos (100 por URL) com troca automática quando a cota estoura');
+
+/* ---------- mapa dos módulos do painel (spyhub-modulos.json) ---------- */
+
+const MAPA_TESTE = [
+    {
+        id: 'tracker',
+        nome: 'Consulta Tracker',
+        url: 'https://app.spyhub.io/search/tracker',
+        chaves: ['consulta tracker'],
+        selo: '12/12',
+        aceitaCpf: true
+    },
+    {
+        id: 'avancada',
+        nome: 'Consulta P.Física',
+        url: 'https://app.spyhub.io/search/avancada',
+        chaves: ['consulta p.fisica'],
+        selo: '1/12',
+        aceitaCpf: false
+    },
+    {
+        id: 'veiculos',
+        nome: 'Consulta Veículos',
+        url: 'https://app.spyhub.io/search/veiculos',
+        chaves: ['consulta veiculos'],
+        selo: '0/12',
+        aceitaCpf: true
+    }
+];
+
+/* a ordem pode vir do .env/ambiente; este bloco confere a LISTA CURADA, então
+   neutraliza a variável (lista vazia) sem tocar no .env da máquina */
+const modulosUrlAmbiente = process.env.SPYHUB_MODULOS_URLS;
+
+process.env.SPYHUB_MODULOS_URLS = ' ';
+
+const montadoDoMapa = spyhub.montarModulos(MAPA_TESTE);
+
+assert.deepStrictEqual(montadoDoMapa.slice(0, 3).map((modulo) => modulo.id), ['tracker', 'cpf-top', 'localize'],
+    'a lista curada continua na frente, na ordem do motor');
+assert.strictEqual(montadoDoMapa.length, 9, 'módulo novo que o painel mostrou entra no fim da fila');
+assert.strictEqual(montadoDoMapa[8].id, 'veiculos', 'módulo descoberto é usado na troca automática');
+assert.strictEqual(montadoDoMapa[8].url, 'https://app.spyhub.io/search/veiculos', 'URL do módulo descoberto');
+assert.strictEqual(montadoDoMapa[0].selo, '12/12', 'selo do mapa vai para o módulo');
+assert.strictEqual(montadoDoMapa[0].semCpf, false, 'módulo com CPF não é marcado como só-nome');
+assert.strictEqual(montadoDoMapa.find((modulo) => modulo.id === 'avancada').semCpf, true,
+    'módulo que só consulta por NOME é marcado pelo mapa');
+assert.strictEqual(montadoDoMapa.find((modulo) => modulo.id === 'avancada').porNome, true,
+    'módulo só-nome entra na reserva por nome em vez de ser descartado');
+assert.deepStrictEqual(spyhub.cotaDoSelo('3/12'), { usadas: 3, total: 12 }, 'selo 3/12 vira cota numérica');
+assert.strictEqual(spyhub.cotaDoSelo(''), null, 'sem selo, cota desconhecida');
+
+if (modulosUrlAmbiente === undefined) delete process.env.SPYHUB_MODULOS_URLS;
+else process.env.SPYHUB_MODULOS_URLS = modulosUrlAmbiente;
+
+/* ---------- ordem vinda do .env (sem dotenv nem `set` antes de iniciar) ---------- */
+
+const pastaEnv = fs.mkdtempSync(path.join(os.tmpdir(), 'spyhub-env-'));
+const cwdOriginal = process.cwd();
+
+fs.writeFileSync(path.join(pastaEnv, '.env'),
+    'SPYHUB_MODULOS_URLS=https://app.spyhub.io/search/pessoa-fisica,https://app.spyhub.io/search/tracker\n',
+    'utf8');
+
+process.chdir(pastaEnv);
+delete process.env.SPYHUB_MODULOS_URLS;
+
+const ordemDoEnv = spyhub.montarModulos([]);
+
+process.chdir(cwdOriginal);
+fs.unlinkSync(path.join(pastaEnv, '.env'));
+fs.rmdirSync(pastaEnv);
+
+assert.deepStrictEqual(ordemDoEnv.map((modulo) => modulo.id), ['pessoa-fisica', 'tracker'],
+    'SPYHUB_MODULOS_URLS do .env manda na ordem do motor (P.Física antes do Tracker)');
+assert.strictEqual(ordemDoEnv[0].nome, 'Consulta P.Física', 'URL do .env herda o nome curado');
+assert.strictEqual(ordemDoEnv[0].porNome, false, 'P.Física na frente consulta por CPF (aba 2 da tela)');
+assert.strictEqual(ordemDoEnv[1].porNome, false, 'Tracker segue como busca por CPF');
+assert.strictEqual(ordemDoEnv.length, 2, 'lista do .env também fecha a fila de módulos');
+
+const arquivoMapa = path.join(os.tmpdir(), 'spyhub-mapa-teste-' + process.pid + '.json');
+
+spyhub.gravarMapa(MAPA_TESTE, arquivoMapa);
+
+const mapaLido = spyhub.lerMapa(arquivoMapa);
+
+assert.strictEqual(mapaLido.length, 3, 'mapa gravado volta com os três módulos');
+assert.strictEqual(mapaLido[2].aceitaCpf, true, 'aceitaCpf sobrevive ao JSON');
+assert.strictEqual(mapaLido[1].aceitaCpf, false, 'módulo só-nome continua marcado ao reler');
+assert.deepStrictEqual(mapaLido[0].chaves, ['consulta tracker'], 'chaves do selo sobrevivem ao JSON');
+
+fs.unlinkSync(arquivoMapa);
+assert.strictEqual(spyhub.lerMapa(arquivoMapa), null, 'sem arquivo de mapa, montarModulos usa a lista curada');
+
+assert.strictEqual(typeof spyhub.EXPRESSAO_MENU, 'string', 'leitura do menu é exportada como texto');
+assert.doesNotThrow(() => new Function('return ' + spyhub.EXPRESSAO_MENU), 'EXPRESSAO_MENU compila na página');
+assert.ok(spyhub.EXPRESSAO_MENU.indexOf('a[href]') >= 0 && spyhub.EXPRESSAO_MENU.indexOf('search') >= 0,
+    'leitura do menu procura os links /search/<módulo>');
+assert.ok(/async function mapearModulos\(\)/.test(codigoSpyhub), 'motor sabe mapear os módulos do painel');
+assert.strictEqual(typeof spyhub.EXPRESSAO_LINKS, 'string', 'listagem de links do painel é exportada');
+assert.doesNotThrow(() => new Function('return ' + spyhub.EXPRESSAO_LINKS), 'EXPRESSAO_LINKS compila na página');
+assert.strictEqual(typeof spyhub.EXPRESSAO_ROTAS, 'string', 'varredura de rotas /search/<slug> é exportada');
+assert.doesNotThrow(() => new Function('return ' + spyhub.EXPRESSAO_ROTAS), 'EXPRESSAO_ROTAS compila na página');
+assert.ok(spyhub.EXPRESSAO_ROTAS.indexOf('document.scripts') >= 0,
+    'varredura de rotas lê os bundles JS do painel (módulo fora do menu)');
+assert.ok(spyhub.EXPRESSAO_ROTAS.indexOf('getEntriesByType') >= 0,
+    'varredura de rotas vê também o chunk carregado sob demanda (performance)');
+assert.strictEqual(typeof spyhub.EXPRESSAO_TITULO, 'string', 'título da tela do módulo é exportado');
+assert.doesNotThrow(() => new Function('return ' + spyhub.EXPRESSAO_TITULO), 'EXPRESSAO_TITULO compila na página');
+assert.strictEqual(typeof spyhub.candidatosDeModulos, 'function', 'motor junta as pistas de módulo');
+assert.strictEqual(typeof spyhub.resumirOrigens, 'function', 'motor resume de onde veio cada candidato');
+assert.strictEqual(spyhub.resumirOrigens([{ origem: 'curado' }, { origem: 'menu' }, { origem: 'menu' }]),
+    'curado: 1, menu: 2', 'resumo das origens conta por fonte');
+assert.ok(codigoSpyhub.indexOf("comando === 'mapear'") >= 0, 'CLI tem o comando mapear');
+assert.ok(codigoSpyhub.indexOf('node spyhub.js mapear') >= 0, 'ajuda do CLI cita o mapear');
+assert.ok(codigoSpyhub.indexOf('function cotaDoSelo') >= 0, 'total real do plano vem do selo do mapa');
+
+/* ---------- busca por NOME (módulos sem CPF: avancada-pro e avancada) ---------- */
+
+assert.deepStrictEqual(spyhub.partesDaData('12/03/1985'), { dia: '12', mes: '03', ano: '1985' },
+    'data brasileira vira dia/mês/ano');
+assert.deepStrictEqual(spyhub.partesDaData('1985-03-12'), { dia: '12', mes: '03', ano: '1985' },
+    'data ISO vira dia/mês/ano');
+assert.deepStrictEqual(spyhub.partesDaData('1985'), { dia: '', mes: '', ano: '1985' },
+    'só o ano alimenta o campo ANO do avancada-pro');
+assert.strictEqual(spyhub.partesDaData('sem data'), null, 'sem data legível devolve null');
+
+const REGISTRO_NOME = {
+    cpf: '12345678909',
+    cpfFormatado: '123.456.789-09',
+    nome: 'Maria  da Silva',
+    nascimento: '12/03/1985',
+    cidade: 'Campinas',
+    finais: ['0906']
+};
+
+assert.deepStrictEqual(spyhub.valoresDoNome({ camposNome: ['nome', 'ano', 'mes', 'cidade'] }, REGISTRO_NOME), [
+    { campo: 'nome', valor: 'Maria da Silva' },
+    { campo: 'ano', valor: '1985' },
+    { campo: 'mes', valor: '03' },
+    { campo: 'cidade', valor: 'Campinas' }
+], 'avancada-pro recebe nome + ano + mês + cidade');
+
+assert.deepStrictEqual(
+    spyhub.valoresDoNome({ camposNome: ['nome', 'nascimento', 'cidade'] }, REGISTRO_NOME).map((item) => item.campo),
+    ['nome', 'nascimento', 'cidade'],
+    'avancada recebe nome + nascimento + cidade'
+);
+
+assert.deepStrictEqual(spyhub.valoresDoNome({ camposNome: [] }, { nome: 'Joao Souza' }),
+    [{ campo: 'nome', valor: 'Joao Souza' }], 'sem campos mapeados, tenta só o nome');
+
+assert.deepStrictEqual(
+    spyhub.valoresDoNome({ camposNome: ['nome', 'nascimento'] }, { nome: '', nascimento: '1985-03-12' }),
+    [{ campo: 'nascimento', valor: '12/03/1985' }],
+    'registro sem nome não preenche o campo principal (o módulo é pulado)'
+);
+
+assert.deepStrictEqual(Object.keys(spyhub.SELETORES_CAMPO_NOME).sort(),
+    ['ano', 'cidade', 'mes', 'nascimento', 'nome'],
+    'seletores da busca por nome cobrem os campos das duas telas');
+
+assert.strictEqual(spyhub.RE_SEM_RESULTADO.test('Nenhum registro encontrado'), true,
+    'retorno "Nenhum registro encontrado" da busca por nome conta como sem resultado');
+assert.strictEqual(spyhub.RE_SEM_RESULTADO.test('Nenhum resultado para os filtros informados'), true,
+    'retorno "Nenhum resultado" continua reconhecido');
+assert.strictEqual(spyhub.RE_SEM_RESULTADO.test('MARIA DA SILVA SANTOS\\n(19) *****-0906'), false,
+    'resultado com telefone mascarado não é tratado como vazio');
+
+assert.ok(codigoSpyhub.indexOf('async function consultarPorNome') >= 0,
+    'motor consulta pelo nome quando o módulo não tem CPF');
+assert.ok(codigoSpyhub.indexOf("falha.codigo === 'sem-nome'") >= 0,
+    'registro sem nome pula o módulo por nome sem gastar crédito');
+assert.ok(codigoSpyhub.indexOf('camposNomeVisiveis') >= 0 && codigoSpyhub.indexOf('aceitaNome') >= 0,
+    'mapear grava se a tela aceita nome e o que ela pede');
+assert.ok(codigoSpyhub.indexOf("comando === 'nome'") >= 0 && codigoSpyhub.indexOf('async function conferirCampoNome') >= 0,
+    'CLI tem `nome` (confere o preenchimento do nome sem clicar em CONSULTAR)');
+
+console.log('OK - spyhub: busca por nome (avancada/avancada-pro) como reserva de cota');
+
+console.log('OK - spyhub: mapa dos módulos do painel (selo, aceita CPF e troca automática)');
+
+/* ---------- tela bloqueada pelo Cloudflare e aba CPF ---------- */
+
+const TELA_CLOUDFLARE = [
+    'app.spyhub.io',
+    'Executando verificação de segurança',
+    'Este site utiliza um serviço de segurança para proteção contra bots maliciosos.',
+    'Ray ID: a60994f1e8e861cc',
+    'Desempenho e segurança da Cloudflare'
+].join('\n');
+
+assert.strictEqual(spyhub.paginaBloqueada(TELA_CLOUDFLARE), true,
+    'tela "Executando verificação de segurança" é reconhecida como bloqueio do Cloudflare');
+assert.strictEqual(spyhub.paginaBloqueada('Um momento…'), true, 'interstício "Um momento..." bloqueia');
+assert.strictEqual(spyhub.paginaBloqueada('Just a moment...'), true, 'interstício em inglês bloqueia');
+assert.strictEqual(spyhub.paginaBloqueada('CONSULTA TRACKER\nCPF\nCONSULTAR'), false,
+    'tela normal do SpyHub não é confundida com bloqueio');
+assert.strictEqual(spyhub.paginaBloqueada(''), false, 'texto vazio não bloqueia');
+assert.ok(spyhub.PADRAO.esperaDesafio >= 5000, 'há espera configurável para o desafio do Cloudflare');
+
+/* O CPF só pode ser digitado em campo de CPF: no Tracker a aba abria em NOME e o
+   número ia para "NOME OU RAZÃO SOCIAL". */
+assert.ok(codigoSpyhub.indexOf('A aba CPF não abriu') >= 0,
+    'motor para quando a aba CPF não abre (não digita o CPF no nome)');
+assert.ok(/ERROS_FATAIS = \[[^\]]*'aba-cpf'/.test(codigoSpyhub),
+    'aba CPF que não abre é erro fatal (não queima a lista inteira)');
+assert.ok(codigoSpyhub.indexOf('EXPRESSAO_CAMPO_CPF') >= 0
+    && codigoSpyhub.indexOf('CLIQUE_ABA_CPF') >= 0,
+    'aba CPF é clicada e confirmada pelo campo de CPF visível');
+assert.ok(codigoSpyhub.indexOf('jaNaTelaDoModulo') >= 0,
+    'motor não recarrega a página quando já está na tela do módulo');
+
+/* Cloudflare no meio da lista: o job tenta liberar a sessão e repete o registro
+   em vez de derrubar a verificação inteira (antes, 1 desafio = 0/40 e job morto) */
+assert.ok(/job\.resgates < MAX_RESGATES/.test(codigoSpyhub),
+    'desafio do Cloudflare no meio da lista repete o mesmo registro (resgate)');
+assert.ok(/const MAX_RESGATES = Math\.max\(0, Number\(process\.env\.SPYHUB_RESGATES_CLOUDFLARE/.test(codigoSpyhub),
+    'quantos resgates o job pode tentar é configurável (SPYHUB_RESGATES_CLOUDFLARE)');
+assert.ok(/resgates: 0/.test(codigoSpyhub), 'job começa com o contador de resgates zerado');
+
+/* o JS que roda na página da aba CPF tem de compilar: um `await` fora de async já
+   deixou o clique mudo (o motor caía no campo NOME sem avisar) */
+['EXPRESSAO_CAMPO_CPF', 'EXPRESSAO_ABA_CPF', 'CLIQUE_ABA_CPF'].forEach((nome) => {
+    const codigo = spyhub[nome];
+
+    assert.strictEqual(typeof codigo, 'string', nome + ' é exportado como texto');
+    assert.doesNotThrow(() => new Function('return ' + codigo), nome + ' compila na página');
+});
+
+assert.ok(/^\(async \(\) => \{/.test(spyhub.CLIQUE_ABA_CPF),
+    'clique da aba CPF é async (usa await na espera do painel)');
+assert.ok(spyhub.CLIQUE_ABA_CPF.indexOf('#li_module_pf_cpf a') >= 0,
+    'clique usa o id real da aba CPF do Tracker (#li_module_pf_cpf)');
+assert.ok(spyhub.CLIQUE_ABA_CPF.indexOf('radioPf') >= 0,
+    'clique garante PESSOA FISICA marcada antes de abrir a aba CPF');
+
+/* campo de CPF na tela mas "não encontrado": o campo ficou desabilitado /
+   somente-leitura depois de uma consulta que não voltou (o print do painel
+   mostrava "Campos visíveis: input, input, [name=cpf]") */
+assert.doesNotThrow(() => new Function('return ' + spyhub.EXPRESSAO_CAMPOS),
+    'retrato dos campos (EXPRESSAO_CAMPOS) compila na página');
+assert.ok(codigoSpyhub.indexOf('el.removeAttribute("disabled")') >= 0
+    && codigoSpyhub.indexOf('el.removeAttribute("readonly")') >= 0,
+    'campo travado é liberado antes de digitar (não para em campo-busca)');
+assert.ok(codigoSpyhub.indexOf('const renderizado = (el) =>') >= 0,
+    'segunda passada acha campo visível mesmo com opacidade/estado estranho');
+assert.ok(codigoSpyhub.indexOf('async function diagnosticarCampos(cdp)') >= 0,
+    'erro de campo-busca mostra o estado de cada campo');
+assert.ok(codigoSpyhub.indexOf("comando === 'campos'") >= 0
+    && codigoSpyhub.indexOf("node spyhub.js campos") >= 0,
+    'CLI tem `campos` (diagnóstico do campo sem digitar nem consultar)');
+
+/* /search/avancada é busca por NOME: nada de digitar CPF lá (gastava consulta
+   procurando o CPF como se fosse nome). A P.Física de verdade é pessoa-fisica,
+   que abre a aba CPF igual ao Tracker. */
+assert.ok(codigoSpyhub.indexOf("caminho: '/search/pessoa-fisica'") >= 0,
+    'P.Física aponta para /search/pessoa-fisica (tela que tem a aba CPF)');
+assert.ok(codigoSpyhub.indexOf("'sem-cpf'") >= 0,
+    'tela sem campo de CPF devolve o código sem-cpf');
+assert.ok(/falha\.codigo === 'sem-cpf'/.test(codigoSpyhub)
+    && codigoSpyhub.indexOf('página não aceita consulta por CPF (só nome)') >= 0,
+    'módulo que só consulta por nome é marcado e o CPF segue para o próximo');
+
+console.log('OK - spyhub: bloqueio do Cloudflare e aba CPF (o CPF não vai mais para o nome)');
 
 /* ---------- integração: rotas, tela e CSS ---------- */
 
@@ -542,6 +861,43 @@ const criarRotasSpyhub = require('./routes/contatos-spyhub');
 
     const csvInexistente = await chamarRota('GET', '/jobs/nao-existe/aprovados.csv');
     assert.strictEqual(csvInexistente.status, 404, 'exportação de job desconhecido responde 404');
+
+    /* EXPRESSAO_ROTAS roda na página: além do HTML e dos <script>, precisa ver o
+       chunk carregado sob demanda (performance.getEntriesByType) — é onde mora a
+       rota de um módulo que não aparece no menu. */
+    const rodarRotas = new Function('document', 'location', 'window', 'performance', 'fetch',
+        'return ' + spyhub.EXPRESSAO_ROTAS);
+    const origemRotas = 'https://app.spyhub.io';
+    const baixadosRotas = [];
+    const rotasDaPagina = await rodarRotas(
+        {
+            documentElement: { innerHTML: '<a href="/search/tracker">Tracker</a>' },
+            scripts: [{ src: origemRotas + '/app.js' }]
+        },
+        { origin: origemRotas },
+        { performance: { getEntriesByType: () => [] } },
+        {
+            getEntriesByType: () => [
+                { name: origemRotas + '/app.js' },
+                { name: origemRotas + '/chunks/localize.9f2.js?v=3' },
+                { name: 'https://cdn.outro.com/lib.js' },
+                { name: origemRotas + '/logo.png' }
+            ]
+        },
+        (src) => {
+            baixadosRotas.push(src);
+
+            const corpo = src.indexOf('localize') >= 0 ? 'path: "/search/localize"' : 'nada';
+
+            return Promise.resolve({ text: () => Promise.resolve(corpo) });
+        }
+    );
+
+    assert.deepStrictEqual(rotasDaPagina, ['localize', 'tracker'],
+        'varredura de rotas acha o módulo do chunk lazy e ignora CDN/imagem');
+    assert.deepStrictEqual(baixadosRotas, [origemRotas + '/app.js', origemRotas + '/chunks/localize.9f2.js?v=3'],
+        'bundle que já é <script> não é baixado de novo pela lista de recursos');
+    console.log('OK - spyhub: rotas /search/<slug> saem do HTML, dos bundles e dos chunks lazy');
 
     console.log('OK - spyhub: rotas /status, /verificar e /jobs/:id respondem como esperado');
     console.log('\nTodos os testes do SpyHub passaram.');

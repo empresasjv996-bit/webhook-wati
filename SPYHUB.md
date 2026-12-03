@@ -33,10 +33,10 @@ GET /api/spyhub/jobs/:id   (polling de 1,5 s na tela)
 
 - Usa o mesmo esquema do `extrator.js`: Chrome via CDP, sem puppeteer.
 - Chrome, porta e perfil são **próprios** (`CDP_PORT_SPYHUB`, perfil
-  `qgc-painel-spyhub`), então pode rodar junto com o Consultar CPF.
-- Três módulos de consulta, **100 consultas em cada URL**: quando um estoura a
-  cota, o motor repete o mesmo CPF no seguinte (veja
-  [Módulos de consulta](#módulos-de-consulta-100-por-url)).
+  `qgc-painel-spyhub`), então pode rodar junto com o `extrator.js` (CLI).
+- **Sete módulos** de consulta, **cota própria em cada URL**: quando uma estoura,
+  o motor repete o mesmo CPF no seguinte (veja
+  [Módulos de consulta](#módulos-de-consulta-cota-por-url)).
 - A tela abre na aba **NOME**; o motor clica em `#li_module_cpf` (aba **CPF**),
   espera `#tab_cpf input[name="cpf"]` ficar visível, digita e clica no
   **CONSULTAR** do painel.
@@ -47,35 +47,87 @@ GET /api/spyhub/jobs/:id   (polling de 1,5 s na tela)
 - O job vive em memória: se o servidor reiniciar, a tela avisa e pede para
   rodar de novo.
 
-## Módulos de consulta (100 por URL)
+## Módulos de consulta (cota por URL)
 
-O SpyHub limita **cada URL** de consulta a 100 consultas. O motor usa os três
-módulos nesta ordem e troca sozinho quando a cota acaba:
+O SpyHub limita **cada URL** de consulta (100 ou o total do plano — quando a página
+mostra um selo de verdade, tipo `12/100`, o total vem dele; sem selo, vale
+`SPYHUB_COTA_MODULO`). O motor usa os módulos nesta ordem e troca sozinho quando a
+cota acaba (o aviso de limite da própria página é o que confirma o esgotamento):
 
-| # | Módulo | URL |
-| --- | --- | --- |
-| 1 | Consulta Tracker | `https://app.spyhub.io/search/tracker` |
-| 2 | Consulta CPF TOP | `https://app.spyhub.io/search/cpf-top` |
-| 3 | Consulta P.Física | `https://app.spyhub.io/search/avancada` |
+| # | Módulo | URL | Busca |
+| --- | --- | --- | --- |
+| 1 | Consulta Tracker | `https://app.spyhub.io/search/tracker` | CPF |
+| 2 | Consulta CPF TOP | `https://app.spyhub.io/search/cpf-top` | CPF |
+| 3 | Consulta Localize | `https://app.spyhub.io/search/localize` | CPF |
+| 4 | Consulta Completa | `https://app.spyhub.io/search/completa` | CPF |
+| 5 | Consulta CADSUS | `https://app.spyhub.io/search/cadsus` | CPF |
+| 6 | Consulta P.Física | `https://app.spyhub.io/search/pessoa-fisica` | CPF (aba 2: NOME \| NOME IDENTICO \| **CPF** \| TITULO) |
+| 7 | Consulta P.Física PRO | `https://app.spyhub.io/search/avancada-pro` | nome + ano/mês + cidade |
+| 8 | Consulta Avançada | `https://app.spyhub.io/search/avancada` | nome + nascimento + cidade |
 
-- **O Tracker vem primeiro** porque é o módulo que devolve o número certo; a
-  Consulta P.Física (`/search/avancada`), que estava retornando número errado,
-  ficou **por último**, só como reserva de cota — se não quiser usá-la de jeito
-  nenhum, deixe só as duas primeiras em `SPYHUB_MODULOS_URLS`.
+- **A P.Física é `/search/pessoa-fisica`** (não `/search/avancada`!). A tela abre
+  na aba NOME, mas o CPF fica na **2ª aba** — o motor clica nela (`#li_module_cpf a`)
+  e digita no `input[name="cpf"]`, igual ao Tracker. O `/search/avancada` é outra
+  consulta ("Avancada": mesma base da P.Física, mas filtra por nascimento/estado/
+  cidade) e só aceita NOME; ele e a P.Física PRO ficam como reserva por nome.
 
-- Antes de cada consulta o motor lê o selo **`usadas/100`** da página (e do
-  card do módulo, quando a tela lista os três) — se estiver cheio, pula para o
-  próximo módulo.
+- **O Tracker vem primeiro na ordem padrão** porque é o módulo que devolve o
+  número certo; as outras URLs de CPF (Localize, Completa, CADSUS) existem só
+  como **reserva de cota** — entram quando o Tracker/CPF TOP chegam ao limite.
+- A ordem **não** é a dos cartões do painel: quem manda é a lista acima. Para
+  trocar, use `SPYHUB_MODULOS_URLS` (no `.env` ou no ambiente), na ordem em que
+  você quer consumir a cota — ex.: `avancada,tracker,cpf-top,...` faz a
+  **P.Física** (busca por NOME) rodar antes do Tracker. Reinicie o painel depois.
+- Os dois últimos **não têm campo de CPF**: a consulta é pelo **nome da persona**
+  (o `Nome Persona` do dump/CSV). Se o registro não tiver nome, o módulo é pulado
+  sem gastar crédito e o CPF segue para o próximo.
+
+- Antes de cada consulta o motor lê o selo **`usadas/total`** da página (e do
+  card do módulo, quando a tela lista os módulos com cota) — se estiver cheio,
+  pula para o próximo módulo. Selo que não aparece não impede nada: o aviso de
+  limite da própria página é que marca o módulo como esgotado.
 - Se o site responder com aviso de limite no meio da consulta, aquele CPF é
   repetido no módulo seguinte (a consulta recusada não gasta crédito e o CPF
   **não** vai para reprovados).
 - Consulta aprovada/reprovada continua igual: só muda qual módulo respondeu —
   o log do job mostra `[Consulta Tracker]` no fim da linha e o CSV/TXT não mudam.
-- Só para tudo quando **os três** estão no limite (erro `limite`, com o selo de
-  cada módulo na mensagem). Depois de `SPYHUB_REVALIDAR_MODULO_MS` o motor
+- Só para tudo quando **todos** os módulos estão no limite (erro `limite`, com o
+  selo de cada módulo na mensagem). Depois de `SPYHUB_REVALIDAR_MODULO_MS` o motor
   confere os selos de novo, então a cota renovada volta a ser usada sozinha.
 - Para ver o selo/campos/botões de cada módulo sem gastar consulta:
   `node spyhub.js modulos`.
+
+### Mapa dos módulos do painel (`spyhub-modulos.json`)
+
+`node spyhub.js mapear` lê o **menu do SpyHub**, visita cada módulo e grava em
+`spyhub-modulos.json` (gitignored, um por máquina):
+
+| Campo | Para que serve |
+| --- | --- |
+| `nome` / `url` | módulo e a URL que tem a própria cota |
+| `selo` | `usadas/total` lido na tela, quando a tela mostra um selo de verdade (vazio se não achou; `dd/mm/aaaa` do relógio é descartado) |
+| `aceitaCpf` | `true` só quando a aba/campo de CPF existe |
+| `aceitaNome` | `true` quando a tela só consulta por NOME (avancada/avancada-pro) |
+| `camposNome` | o que a busca por nome pede (`nome`, `ano`, `mes`, `cidade`, `nascimento`) |
+
+- O motor carrega esse mapa ao iniciar: os sete módulos curados vêm primeiro e os
+  **módulos novos descobertos entram no fim da fila** — é a reserva de cota que
+  não aparece no código.
+- Módulo com `aceitaCpf: false` e `aceitaNome: true` entra na fila como **reserva
+  por nome**: o motor digita o `Nome Persona` do registro (mais nascimento/ano+mês
+  e cidade quando a tela pede) e procura o telefone com o final pedido.
+- Módulo sem CPF e sem campo de NOME reconhecido começa fora da fila
+  (`motivo: página sem campo de CPF (só nome)`), então nem é visitado: não gasta
+  clique nem consulta.
+- Módulo com selo cheio (`12/12`) também já começa esgotado; depois de
+  `SPYHUB_REVALIDAR_MODULO_MS` o motor confere de novo.
+- `mapear` **não consulta ninguém** (0 crédito). Depois de rodar, reinicie o
+  painel para ele carregar o mapa novo (`node spyhub.js fechar` + abrir de novo
+  também resolve o Chrome).
+- Use `SPYHUB_MODULOS_MAPA` para apontar o mapa para outro arquivo, e
+  `SPYHUB_MODULOS_URLS` quando quiser fixar a lista/ordem
+  à mão — pode ficar no `.env`, que o motor lê junto com as credenciais (nesse
+  caso o mapa só informa selo/`aceitaCpf`).
 
 ## Formatos aceitos
 
@@ -119,10 +171,13 @@ Opcionais:
 | `SPYHUB_TENTATIVAS` | `3` | tentativas por CPF antes de reprovar |
 | `SPYHUB_INTERVALO_MS` | `1200` | pausa entre consultas (evita bloqueio) |
 | `SPYHUB_ESPERA_RESULTADO` | `25000` | tempo máximo esperando o resultado de um CPF |
+| `SPYHUB_ESPERA_DESAFIO` | `45000` | tempo máximo esperando a verificação do Cloudflare liberar |
+| `SPYHUB_RESGATES_CLOUDFLARE` | `2` | quantas vezes a lista pode parar para liberar o Cloudflare (`liberar` automático) e repetir o mesmo CPF antes de abortar |
 | `SPYHUB_ESPERA_LOGIN` | `40000` | tempo máximo esperando o login |
 | `SPYHUB_MAX_REGISTROS` | `500` | teto de registros por job |
 | `SPYHUB_URL` / `SPYHUB_LOGIN_URL` | app.spyhub.io | URLs alternativas do painel/login |
-| `SPYHUB_MODULOS_URLS` | tracker, cpf-top, avancada | lista de módulos (na ordem), separada por vírgula |
+| `SPYHUB_MODULOS_URLS` | tracker, cpf-top, localize, completa, cadsus, avancada-pro, avancada | lista de módulos (na ordem em que a cota é consumida), separada por vírgula — vale no `.env` ou como variável de ambiente |
+| `SPYHUB_MODULOS_MAPA` | `spyhub-modulos.json` | mapa dos módulos do painel gerado por `node spyhub.js mapear` |
 | `SPYHUB_BUSCA_URL` | — | troca só a URL do 1º módulo (compatibilidade) |
 | `SPYHUB_COTA_MODULO` | `100` | consultas por módulo quando o selo da tela não aparece |
 | `SPYHUB_REVALIDAR_MODULO_MS` | `600000` | tempo até conferir de novo um módulo marcado como esgotado |
@@ -136,13 +191,66 @@ não tem usuário/senha e a tela nunca recebe a senha.
 ```bash
 node spyhub.js analisar listas/spyhub.txt   # só o parser: mostra válidos/ignorados
 node spyhub.js testar   listas/spyhub.txt   # abre o Chrome e consulta de verdade
-node spyhub.js modulos                      # selo X/100, campos e botões de cada módulo
+node spyhub.js modulos                      # selo X/Y, campos e botões de cada módulo
+node spyhub.js mapear                       # TODOS os módulos do painel + selo + aceita CPF -> spyhub-modulos.json
+node spyhub.js pagina [url]                 # tela atual (ou a url): campos, abas CPF e print (debug-spyhub.png)
+node spyhub.js aba [url]                    # testa a troca para a aba CPF e mostra os painéis
+node spyhub.js campo [cpf] [url]            # digita o CPF e mostra ONDE ele entrou (não clica em CONSULTAR)
+node spyhub.js campos [url]                 # estado de cada campo (visível? desabilitado? oculto?) sem digitar
+node spyhub.js nome "FULANO DA SILVA" [url] [nascimento] [cidade]   # preenche a busca por nome (não consulta)
+node spyhub.js liberar                      # abre o 1º módulo e espera o Cloudflare liberar
 node spyhub.js status                       # Chrome aberto? credenciais? job atual?
 node spyhub.js fechar                       # fecha o Chrome do SpyHub
 ```
 
-`modulos` só abre cada URL e lê a tela: **não consome consulta**. Use quando um
-módulo mudar de layout ou para ver qual ainda tem cota no dia.
+`modulos`, `mapear`, `pagina`, `aba`, `campo`, `campos` e `nome` **não consomem consulta** — só leem a tela
+(no `campo` o CPF é digitado e o campo é limpo de novo, sem clicar em CONSULTAR; no
+`nome` acontece o mesmo com o nome/nascimento/cidade).
+`campo` é o teste direto do bug "CPF foi para o nome": ele imprime o seletor
+escolhido e o valor que ficou no campo.
+
+`pagina` também não gasta consulta: ele só **lê a aba que já está aberta**
+(URL, campos, botões, abas e iframes), imprime e salva `debug-spyhub.png` e
+`debug-spyhub.txt` na pasta do projeto. É o primeiro comando a rodar quando
+aparecer "Tempo esgotado esperando o resultado" — dá para ver exatamente o que
+está na tela sem abrir o Chrome na mão.
+
+`liberar` serve para o Cloudflare: abre o 1º módulo e espera a tela
+"Executando verificação de segurança" sumir (até 3 rodadas de
+`SPYHUB_ESPERA_DESAFIO`). Rode antes de disparar a lista quando o job parar com
+o aviso de verificação do Cloudflare.
+
+### Aba CPF (Tracker / CPF TOP)
+
+No Tracker e no CPF TOP a tela abre na aba **NOME** (NOME | CPF | ÓBITO | PERFIL
+| PARTICIPAÇÕES | SITUAÇÃO). O item real é
+`<li id="li_module_pf_cpf"><a href="#tab_pf_cpf" data-toggle="tab">CPF</a></li>`
+e o campo, depois da troca, é `input[name="cpf"]` dentro de `#tab_pf_cpf`.
+
+O motor clica no item CPF, **marca PESSOA FÍSICA** e confirma que o campo de CPF
+apareceu antes de digitar. Se a aba não abrir, ele para com
+`A aba CPF não abriu ... o CPF iria para o nome` (erro fatal `aba-cpf`) em vez de
+consultar o nome errado e queimar um crédito.
+
+### Módulos `/search/avancada` e `/search/avancada-pro` (só nome)
+
+Esses dois **não têm campo de CPF**: a busca é por **NOME**. O motor usa o
+`Nome Persona` do registro e preenche o que a tela pede:
+
+| Módulo | Campos da tela |
+| --- | --- |
+| `/search/avancada-pro` | `nome`, `ano`, `mes`, `cidade` |
+| `/search/avancada` | `nome`, `nascimento`, `cidade` |
+
+- O nome vem do dump/CSV (`Nome Persona`). Nascimento e cidade vêm dos rótulos
+  `Data Nascimento`/`Cidade` — se o dump não trouxer, só o nome é digitado.
+- Depois do CONSULTAR o motor procura o telefone com o final pedido no que
+  apareceu de novo na tela. Sem telefone correspondente, o registro é reprovado
+  como nos outros módulos (o retorno do site vai no motivo).
+- Registro **sem nome** não gasta crédito: o módulo é pulado (código `sem-nome`)
+  e o CPF segue para o próximo módulo.
+- Para conferir o formulário sem consultar: `node spyhub.js modulos` mostra
+  `camposNome` de cada URL.
 
 `testar` imprime aprovados/reprovados no console, salva `aprovados-spyhub.csv`
 e `reprovados-spyhub.txt` no diretório atual e **encerra o processo ao terminar**
@@ -197,13 +305,17 @@ tocado por esse harness; `index.js` fora do modo demo inicia o worker de campanh
 ## Erros que interrompem o job
 
 `sem-chrome`, `sem-credenciais`, `login-recusado`, `captcha`, `limite`,
-`login`, `campo-login` — a verificação para na hora e a tela mostra o motivo.
+`login`, `campo-login`, `aba-cpf` — a verificação para na hora e a tela mostra o motivo.
 Falhas passageiras (timeout, resultado vazio) tentam de novo até
 `SPYHUB_TENTATIVAS` e, se persistirem, o CPF vai para os reprovados com o
 motivo.
 
 O erro `limite` **só** acontece quando os três módulos estão esgotados — a troca
 de módulo no meio do caminho é automática e não interrompe o job.
+
+O código `sem-cpf` não interrompe o job: o módulo que só consulta por nome
+(`/search/avancada`) é marcado com `página não aceita consulta por CPF (só nome)`
+e o mesmo CPF é repetido no próximo módulo, sem digitar nada.
 
 ## Exportações
 
@@ -254,11 +366,16 @@ baixe os exports antes de encerrar o Node.
 | "Chrome não encontrado" | instale o Chrome ou defina `CHROME_PATH` |
 | "Informe SPYHUB_USUARIO e SPYHUB_SENHA no .env" | faltam as credenciais no `.env` |
 | Login não passa | captcha/2FA: rode com janela visível e faça o login uma vez; o perfil é reaproveitado |
-| "Campo de busca de CPF não encontrado (... Campos visíveis: ...)" | a SPA ainda estava montando ou a aba CPF não abriu; o erro lista os campos visíveis. Rode `node estado-spyhub.js --diag` para ver URL/abas/campos ao vivo |
+| "Campo de busca de CPF não encontrado (... Campos visíveis: ...)" | a SPA ainda estava montando ou a aba CPF não abriu; o erro lista os campos visíveis. Rode `node spyhub.js pagina` para ver URL/abas/campos ao vivo |
+| "A aba CPF não abriu ... o CPF iria para o nome" | o item CPF da barra (NOME \| CPF \| ÓBITO ...) não trocou de aba; nada foi consultado. Rode `node spyhub.js aba` para ver os painéis e `node spyhub.js campo <cpf>` para ver o campo escolhido |
+| Log com "não tem campo de CPF -> trocando para o próximo módulo" | comportamento esperado no `/search/avancada` (busca por nome): nada é digitado e o CPF é repetido no próximo módulo |
+| "pedindo verificação do Cloudflare (Executando verificação de segurança)" | o Chrome caiu no desafio do Cloudflare: nada foi consultado. Espere/clique em Verificar na janela, rode `node spyhub.js liberar` e dispare a lista de novo. Durante a lista o job já tenta sozinho (`resgate 1/2`, `Sessão liberada — repetindo o CPF`) antes de abortar |
 | Tentativa 1/3 com "Campos visíveis: nenhum" e aprovação no retry | hidratação lenta da SPA: a primeira tentativa navega e não acha campo; o retry repete a busca e segue. Não é preciso fazer nada |
+| "Campo de busca de CPF não encontrado" com `[name=cpf]` na lista de campos | o formulário ficou travado (campo `disabled`/`readonly` depois de uma consulta que não voltou). O motor solta o atributo, tenta de novo e, na 3ª tentativa, recarrega o módulo. Para ver o estado exato sem gastar consulta: `node spyhub.js campos` (mostra `DESABILITADO`/`SOMENTE-LEITURA` por campo) |
 | `node spyhub.js testar` imprimia e não voltava ao prompt | corrigido: `encerrarCli()` no `finally` fecha o socket CDP e solta o Chrome sem matar a janela. Se restar processo antigo de versões anteriores, encerre com `taskkill /PID <pid> /F` |
 | Todos reprovados com "não retornou resultado" | confira `SPYHUB_MODULOS_URLS` e se a conta tem saldo/consulta liberada; o motivo real aparece em "Retorno do site" |
-| Job parou com "Todos os módulos do SpyHub estão no limite" | os três módulos chegaram a 100/100 no dia; rode `node spyhub.js modulos` para ver os selos e espere a cota renovar |
+| Job parou com "Nenhum módulo do SpyHub aceitou a consulta agora" | os módulos com cota chegaram a `100/100` no dia **ou o painel está com o motor antigo em memória**. Rode `node spyhub.js modulos` para ver os selos e reinicie o painel (`node index.js`) depois de mexer no `spyhub.js`/no mapa |
+| Job parou com "Todos os módulos do SpyHub estão indisponíveis" | todos os 7 módulos estão marcados (limite real ou tela de nome sem campo). Reinicie o painel para zerar as marcas e espere a cota renovar |
 | Log com "Módulo Consulta P.Física no limite -> trocando..." | comportamento esperado: aquele CPF foi repetido no próximo módulo (não é erro) |
 | `409` ao executar | já existe verificação rodando; aguarde ou feche/reabra a aba |
 

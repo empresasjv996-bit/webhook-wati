@@ -25,4 +25,8 @@ captura-api.json
 *-verificado.csv
 aprovados-spyhub.csv
 reprovados-spyhub.txt
+debug-spyhub.png
+debug-spyhub.txt
+# mapa de módulos do SpyHub (gerado por `node spyhub.js mapear`; cada máquina tem o seu)
+spyhub-modulos.json
 

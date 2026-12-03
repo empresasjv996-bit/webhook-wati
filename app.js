@@ -3347,6 +3347,11 @@ let templatesCampanha = [];
 let templatesCampanhaCarregados = false;
 let atributosListaCampanha = [];
 let mapaVariaveisCampanha = {};
+let campanhasCache = [];
+let filtroCampanhasAutor = '';
+let filtroCampanhaId = '';          // campanha escolhida no select "Ver campanha"
+let estatisticasWati = {};          // números oficiais da Wati por id de campanha
+let estatisticasWatiEm = 0;         // quando a Wati respondeu (ms)
 
 /* Troca entre texto livre e template aprovado (Wati) */
 function alterarCanalCampanha() {
@@ -3648,9 +3653,140 @@ async function carregarListasCampanha() {
     }
 }
 
+/* Quem enviou a campanha (autor). Campanhas antigas, criadas antes do campo
+   existir, caem no vendedor para não ficarem sem dono na lista. */
+function autorDaCampanha(campanha) {
+    const dados = campanha || {};
+    const email = String(dados.criado_por_email || dados.vendedor_email || '').trim();
+    const nome = String(dados.criado_por_nome || dados.vendedor_nome || '').trim();
+    return { email, nome: nome || email || 'Sem autor' };
+}
+
+/* Soma as estatísticas de envio das campanhas visíveis na tela. */
+function resumoDasCampanhas(campanhas) {
+    const soma = (campo) => (campanhas || []).reduce((total, item) => total + (Number(item[campo]) || 0), 0);
+    return {
+        campanhas: (campanhas || []).length,
+        total: soma('total'),
+        enviados: soma('enviados'),
+        entregues: soma('entregues'),
+        lidos: soma('lidos'),
+        falhas: soma('falhas')
+    };
+}
+
+/* Painel de cima: campanhas, enviados, entregues, lidos e falhas do filtro atual. */
+function atualizarResumoCampanhas(campanhas) {
+    const resumo = resumoDasCampanhas(campanhas);
+    const escrever = (id, valor) => {
+        const alvo = $(id);
+        if (alvo) alvo.textContent = String(valor);
+    };
+
+    escrever('resumo-campanhas', resumo.campanhas);
+    escrever('resumo-enviados', resumo.enviados);
+    escrever('resumo-entregues', resumo.entregues);
+    escrever('resumo-lidos', resumo.lidos);
+    escrever('resumo-falhas', resumo.falhas);
+}
+
+/* Opções do filtro "Analisar envios de" (colaborador que enviou a campanha). */
+function opcoesAutoresCampanhas() {
+    const autores = new Map();
+
+    campanhasCache.forEach((campanha) => {
+        const autor = autorDaCampanha(campanha);
+        const chave = autor.email.toLowerCase();
+        const atual = autores.get(chave) || { email: autor.email, nome: autor.nome, total: 0 };
+        atual.total += 1;
+        autores.set(chave, atual);
+    });
+
+    const lista = Array.from(autores.values()).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+
+    return '<option value="">Todos os colaboradores</option>' + lista.map((autor) => {
+        const nome = autor.nome || autor.email || 'Sem autor';
+        return `<option value="${escaparHtml(autor.email)}">${escaparHtml(nome + ' (' + autor.total + ')')}</option>`;
+    }).join('');
+}
+
+/* Preenche o select de colaboradores mantendo quem já estava escolhido. */
+function carregarAutoresCampanhas() {
+    const select = $('filtro-campanhas-autor');
+    if (!select) return;
+
+    select.innerHTML = opcoesAutoresCampanhas();
+
+    const alvo = String(filtroCampanhasAutor || '').trim().toLowerCase();
+    const opcao = Array.from(select.options).find((item) => String(item.value).trim().toLowerCase() === alvo);
+    filtroCampanhasAutor = opcao ? opcao.value : '';
+    select.value = filtroCampanhasAutor;
+}
+
+/* Troca o colaborador analisado na lista de campanhas enviadas. */
+function filtrarCampanhasPorAutor(email) {
+    filtroCampanhasAutor = String(email || '').trim();
+    filtroCampanhaId = '';   // o select de campanha passa a listar as desse colaborador
+    carregarCampanhaFiltro();
+    renderizarCampanhas();
+}
+
+/* Campanhas do colaborador escolhido (vazio = todas). */
+function campanhasDoAutor() {
+    const alvo = String(filtroCampanhasAutor || '').trim().toLowerCase();
+    if (!alvo) return campanhasCache;
+
+    return campanhasCache.filter((campanha) => autorDaCampanha(campanha).email.toLowerCase() === alvo);
+}
+
+/* Campanhas que estão na tela: autor escolhido + campanha escolhida. */
+function campanhasVisiveis() {
+    const campanhas = campanhasDoAutor();
+    const alvo = String(filtroCampanhaId || '').trim();
+    if (!alvo) return campanhas;
+
+    return campanhas.filter((campanha) => String(campanha.id) === alvo);
+}
+
+/* Opções do select "Ver campanha": uma linha por campanha já enviada. */
+function opcoesCampanhaFiltro() {
+    const campanhas = campanhasDoAutor();
+
+    const itens = campanhas.map((campanha) => {
+        const nome = String(campanha.nome || 'Campanha');
+        const enviados = Number(campanha.enviados) || 0;
+        const total = Number(campanha.total) || 0;
+        return `<option value="${escaparHtml(campanha.id)}">${escaparHtml(nome)} (${enviados}/${total})</option>`;
+    }).join('');
+
+    return `<option value="">Todas as campanhas (${campanhas.length})</option>` + itens;
+}
+
+/* Preenche o select de campanha mantendo a escolha quando ela ainda existe. */
+function carregarCampanhaFiltro() {
+    const select = $('filtro-campanha-id');
+    if (!select) return;
+
+    select.innerHTML = opcoesCampanhaFiltro();
+
+    const alvo = String(filtroCampanhaId || '').trim();
+    const opcao = Array.from(select.options).find((item) => String(item.value) === alvo);
+    filtroCampanhaId = opcao ? opcao.value : '';
+    select.value = filtroCampanhaId;
+    select.disabled = !campanhasDoAutor().length;
+}
+
+/* Escolhe uma campanha para analisar sozinha ('' = todas). */
+function filtrarCampanhaPorId(id) {
+    filtroCampanhaId = String(id || '').trim();
+    renderizarCampanhas();
+}
+
 function cartaoCampanha(campanha) {
     const total = Number(campanha.total) || 0;
     const enviados = Number(campanha.enviados) || 0;
+    const entregues = Number(campanha.entregues) || 0;
+    const lidos = Number(campanha.lidos) || 0;
     const falhas = Number(campanha.falhas) || 0;
     const feitos = enviados + falhas;
     const percentual = total ? Math.min(100, Math.round((feitos / total) * 100)) : 0;
@@ -3659,12 +3795,29 @@ function cartaoCampanha(campanha) {
     const ehTemplate = campanha.canal === 'template';
     const templateNome = String(campanha.template_nome || '');
     const resumoMensagem = (ehTemplate ? '📋 ' + (templateNome || 'Template') + ' · ' : '') + mensagem;
+    const autor = autorDaCampanha(campanha);
+    const quando = formatarData(campanha.criado_em) || 'sem data';
 
     const botoes = [];
     if (status === 'ativa') botoes.push('<button class="btn-mini" data-acao="pausar">⏸ Pausar</button>');
     if (status === 'pausada') botoes.push('<button class="btn-mini" data-acao="retomar">▶ Retomar</button>');
     if (status === 'ativa' || status === 'pausada') botoes.push('<button class="btn-mini" data-acao="cancelar">✕ Cancelar</button>');
     botoes.push('<button class="btn-mini" data-acao="excluir">🗑️</button>');
+
+    /* A mesma campanha vista pela Wati: enviados/entregues/lidos/falhas
+       oficiais. Quando a Wati não respondeu, o cartão fica só com os eventos. */
+    const wati = estatisticasWati[String(campanha.id)] || null;
+    const naFilaWati = wati && Number(wati.pendentes) ? `<span>${Number(wati.pendentes)} na fila</span>` : '';
+    const numerosWati = wati
+        ? `
+            <div class="campanha-wati">
+                <span class="selo-wati">📡 Wati</span>
+                <span><strong>${Number(wati.enviados) || 0}</strong>/${Number(wati.total) || total} enviados</span>
+                <span class="numero-entregue"><strong>${Number(wati.entregues) || 0}</strong> entregues</span>
+                <span class="numero-lido"><strong>${Number(wati.lidos) || 0}</strong> lidos</span>
+                <span>${Number(wati.falhas) || 0} falha(s)</span>${naFilaWati}
+            </div>`
+        : '';
 
     return `
         <div class="campanha-card" data-id="${escaparHtml(campanha.id)}">
@@ -3676,13 +3829,22 @@ function cartaoCampanha(campanha) {
                 <span class="campanha-status ${escaparHtml(status)}">${escaparHtml(rotuloStatusCampanha(status))}</span>
             </div>
 
+            <div class="campanha-meta">
+                <span>👤 ${escaparHtml(autor.nome)}</span>
+                <span>🕒 Enviada em ${escaparHtml(quando)}</span>
+            </div>
+
             <div class="progresso"><span style="width: ${percentual}%"></span></div>
 
             <div class="campanha-numeros">
+                <span class="selo-local">Webhook</span>
                 <span><strong>${enviados}</strong>/${total} enviados</span>
+                <span class="numero-entregue"><strong>${entregues}</strong> entregues</span>
+                <span class="numero-lido"><strong>${lidos}</strong> lidos</span>
                 <span>${falhas} falha(s)</span>
                 <span>${percentual}%</span>
             </div>
+            ${numerosWati}
 
             <div class="campanha-destino">
                 <span>👤 Direcionar leads para</span>
@@ -3691,6 +3853,70 @@ function cartaoCampanha(campanha) {
 
             <div class="campanha-acoes">${botoes.join('')}</div>
         </div>`;
+}
+
+/* Desenha a lista: com o filtro em "todos" as campanhas ficam separadas por
+   colaborador (igual às filas da tela Conversas); com um colaborador ou uma
+   campanha escolhida mostra só o que foi pedido. O resumo de cima sempre
+   acompanha o que está na tela. */
+function renderizarCampanhas() {
+    const container = $('campanhas-lista');
+    if (!container) return;
+
+    const campanhas = campanhasVisiveis();
+    atualizarResumoCampanhas(campanhas);
+
+    if (!campanhas.length) {
+        container.innerHTML = filtroCampanhaId
+            ? '<p class="vazio">Essa campanha não está mais na lista.</p>'
+            : filtroCampanhasAutor
+                ? '<p class="vazio">Nenhuma campanha enviada por esse colaborador.</p>'
+                : '<p class="vazio">Nenhuma campanha criada ainda.</p>';
+        return;
+    }
+
+    if (filtroCampanhasAutor || filtroCampanhaId) {
+        container.innerHTML = campanhas.map(cartaoCampanha).join('');
+    } else {
+        const grupos = new Map();
+
+        campanhas.forEach((campanha) => {
+            const autor = autorDaCampanha(campanha);
+            const chave = autor.email.toLowerCase();
+            if (!grupos.has(chave)) grupos.set(chave, { autor, campanhas: [] });
+            grupos.get(chave).campanhas.push(campanha);
+        });
+
+        container.innerHTML = Array.from(grupos.values())
+            .sort((a, b) => a.autor.nome.localeCompare(b.autor.nome, 'pt-BR'))
+            .map((grupo) => {
+                const resumo = resumoDasCampanhas(grupo.campanhas);
+                return `
+                    <div class="campanha-grupo">
+                        <span>👤 ${escaparHtml(grupo.autor.nome)}</span>
+                        <small>${resumo.campanhas} campanha(s) · ${resumo.enviados} enviados · ${resumo.lidos} lidos</small>
+                    </div>` + grupo.campanhas.map(cartaoCampanha).join('');
+            }).join('');
+    }
+
+    ligarAcoesCampanhas(container);
+}
+
+function ligarAcoesCampanhas(container) {
+    Array.from(container.querySelectorAll('.campanha-card')).forEach((card) => {
+        const id = card.dataset.id;
+
+        card.querySelectorAll('button[data-acao]').forEach((botao) => {
+            botao.onclick = () => {
+                const acao = botao.dataset.acao;
+                if (acao === 'excluir') excluirCampanha(id, botao);
+                else acaoCampanha(id, acao, botao);
+            };
+        });
+
+        const destino = card.querySelector('select[data-destino]');
+        if (destino) destino.onchange = () => direcionarCampanha(id, destino.value, destino);
+    });
 }
 
 async function carregarCampanhas() {
@@ -3705,29 +3931,73 @@ async function carregarCampanhas() {
         if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
 
         const campanhas = await resposta.json();
-        if (!Array.isArray(campanhas) || !campanhas.length) {
-            container.innerHTML = '<p class="vazio">Nenhuma campanha criada ainda.</p>';
+        campanhasCache = Array.isArray(campanhas) ? campanhas : [];
+
+        carregarAutoresCampanhas();
+        carregarCampanhaFiltro();
+        renderizarCampanhas();
+
+        // Os números oficiais da Wati entram depois, sem travar a lista.
+        carregarEstatisticasWati();
+    } catch (erro) {
+        campanhasCache = [];
+        filtroCampanhasAutor = '';
+        filtroCampanhaId = '';
+        carregarAutoresCampanhas();
+        carregarCampanhaFiltro();
+        atualizarResumoCampanhas([]);
+        container.innerHTML = '<p class="vazio">Não foi possível carregar as campanhas.</p>';
+    }
+}
+
+/* Cruza a lista com os números oficiais da Wati (enviados, entregues, lidos e
+   falhas de cada campanha). Se a Wati não responder, a tela continua com os
+   eventos do webhook — nada quebra. */
+async function carregarEstatisticasWati(forcar) {
+    const selo = $('campanhas-wati-selo');
+    if (selo) selo.textContent = '📡 Wati: consultando as estatísticas...';
+
+    try {
+        const resposta = await fetch('/api/campanhas/wati' + (forcar ? '?forcar=1' : ''));
+        if (!resposta.ok) throw new Error('HTTP ' + resposta.status);
+
+        const dados = await resposta.json();
+
+        if (!dados || dados.configurada === false) {
+            estatisticasWati = {};
+            estatisticasWatiEm = 0;
+            if (selo) selo.textContent = '📡 Wati não configurada — números só dos eventos do webhook';
+            renderizarCampanhas();
             return;
         }
 
-        container.innerHTML = campanhas.map(cartaoCampanha).join('');
+        estatisticasWati = dados.campanhas || {};
+        estatisticasWatiEm = dados.atualizado_em ? new Date(dados.atualizado_em).getTime() : Date.now();
 
-        Array.from(container.querySelectorAll('.campanha-card')).forEach((card) => {
-            const id = card.dataset.id;
-            card.querySelectorAll('button[data-acao]').forEach((botao) => {
-                botao.onclick = () => {
-                    const acao = botao.dataset.acao;
-                    if (acao === 'excluir') excluirCampanha(id, botao);
-                    else acaoCampanha(id, acao, botao);
-                };
-            });
+        if (selo) {
+            const achadas = Object.keys(estatisticasWati).length;
+            const hora = new Date(estatisticasWatiEm).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+            selo.textContent = dados.erro
+                ? '📡 Wati: ' + dados.erro
+                : `📡 Wati: ${achadas} campanha(s) com estatística · atualizado ${hora}`;
+        }
 
-            const destino = card.querySelector('select[data-destino]');
-            if (destino) destino.onchange = () => direcionarCampanha(id, destino.value, destino);
-        });
+        renderizarCampanhas();
     } catch (erro) {
-        container.innerHTML = '<p class="vazio">Não foi possível carregar as campanhas.</p>';
+        estatisticasWati = {};
+        estatisticasWatiEm = 0;
+        if (selo) selo.textContent = '📡 Wati: não foi possível consultar agora';
+        renderizarCampanhas();
     }
+}
+
+/* Botão "Atualizar Wati": ignora o cache do servidor e busca de novo. */
+function atualizarEstatisticasWati(botao) {
+    if (botao) botao.disabled = true;
+
+    Promise.resolve(carregarEstatisticasWati(true)).finally(() => {
+        if (botao) botao.disabled = false;
+    });
 }
 
 async function criarCampanha(botao) {
@@ -4194,7 +4464,7 @@ async function criarUsuario(botao) {
 
     if (!nome) { toast('Informe o nome do usuário.', 'erro'); return; }
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { toast('Informe um e-mail válido.', 'erro'); return; }
-    if (senha.length < 6) { toast('A senha precisa ter pelo menos 6 caracteres.', 'erro'); return; }
+    if (senha.length < 8) { toast('A senha precisa ter pelo menos 8 caracteres.', 'erro'); return; }
 
     const textoOriginal = botao ? botao.textContent : '';
     if (botao) { botao.disabled = true; botao.textContent = 'Criando...'; }
@@ -4252,9 +4522,9 @@ async function alternarUsuario(id, ativo, botao) {
 }
 
 async function trocarSenhaUsuario(usuario, botao) {
-    const nova = prompt('Nova senha para ' + (usuario.nome || usuario.email) + ' (mínimo 6 caracteres):');
+    const nova = prompt('Nova senha para ' + (usuario.nome || usuario.email) + ' (mínimo 8 caracteres):');
     if (nova === null) return;
-    if (String(nova).length < 6) { toast('A senha precisa ter pelo menos 6 caracteres.', 'erro'); return; }
+    if (String(nova).length < 8) { toast('A senha precisa ter pelo menos 8 caracteres.', 'erro'); return; }
 
     if (botao) botao.disabled = true;
 

@@ -78,6 +78,12 @@ body {
     margin-bottom: 20px;
 }
 
+/* Sem esta regra o `hidden` do campo de 2FA não funciona: o display:flex
+   declarado acima vence o [hidden] padrão do navegador. */
+.input-group[hidden] {
+    display: none;
+}
+
 .input-group label {
     font-size: 0.85rem;
     font-weight: 600;
@@ -117,4 +123,24 @@ body {
 .btn-login:hover {
     transform: translateY(-2px);
     box-shadow: 0 10px 20px var(--green-glow);
+}
+
+.btn-login:disabled {
+    cursor: progress;
+    transform: none;
+    box-shadow: none;
+}
+
+/* Mensagem de erro do login (substituiu o alert() do script inline). */
+.login-erro {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border: 1px solid rgba(255, 82, 82, 0.35);
+    border-radius: 10px;
+    background: rgba(255, 82, 82, 0.1);
+    color: #ff9a9a;
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1.35;
+    text-align: center;
 }

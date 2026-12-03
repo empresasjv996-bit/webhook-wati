@@ -18,6 +18,26 @@
 
 ---
 
+> **ATUALIZAÇÃO (26/11, noite): CPF estava indo para o campo NOME — corrigido.**
+> `CLIQUE_ABA_CPF` usava `await` dentro de um IIFE que não era `async`: erro de sintaxe na
+> página, `abrirAbaCpf()` falhava em silêncio e `prepararBusca()` digitava o CPF no primeiro
+> `input[type="text"]` (NOME OU RAZÃO SOCIAL) do Tracker. Agora a expressão é
+> `(async () => {...})()`, usa os ids reais (`#li_module_pf_cpf a`, `#tab_pf_cpf`), marca
+> PESSOA FÍSICA e só digita depois de confirmar `input[name="cpf"]`. Travas novas: `aba-cpf`
+> (aba não abriu → job para, nada é consultado) e `sem-cpf` (`/search/avancada` é busca por
+> nome → módulo marcado e o CPF segue para o próximo). Diagnóstico grátis:
+> `node spyhub.js pagina [url]`, `aba [url]`, `campo [cpf] [url]`, `campos [url]`, `liberar`.
+> Detalhes em `CONTINUAR.md` (seção "Corrigido nesta sessão") e `SPYHUB.md`.
+>
+> **Segundo bug da mesma noite:** o job parava com "Campo de busca de CPF não encontrado"
+> mesmo com `[name=cpf]` na lista de campos do erro. O formulário ficava travado
+> (`disabled`/`readonly`) depois de uma consulta que não voltou e `marcarPrimeiro()`
+> descartava campo desabilitado. Agora o atributo é solto, há uma 2ª passada para campo
+> "renderizado" e a 3ª tentativa recarrega o módulo. `node spyhub.js campos` mostra o
+> estado de cada campo sem digitar nada (0 crédito).
+
+---
+
 ## 0. TL;DR — onde estamos e o que falta
 
 > **Operação atual: CMD.** Ver a atualização acima. O restante deste documento sobre painel/Render

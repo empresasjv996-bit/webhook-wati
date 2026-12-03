@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>QGC TEAM by JV - Login</title>
     <link rel="stylesheet" href="login.css">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 </head>
 <body>
@@ -15,62 +16,68 @@
     <div class="login-container">
         <div class="login-box">
             <div class="logo">
-                <img src="logo-qgc.png.jpeg" class="logo-img" alt="QGC TEAM by JV" onerror="this.style.display='none'">
+                <img src="logo-qgc.png.jpeg" class="logo-img" alt="QGC TEAM by JV">
                 <h1><span>QGC</span> TEAM <small>by JV</small></h1>
             </div>
             <p class="subtitle">Acesse sua conta para continuar</p>
 
-            <form id="loginForm">
+            <form id="loginForm" autocomplete="on">
                 <div class="input-group">
-                    <label>E-mail</label>
-                    <input type="email" id="email" placeholder="admin@qgcteam.com" required>
+                    <label for="email">E-mail</label>
+                    <input
+                        type="email"
+                        id="email"
+                        name="email"
+                        placeholder="admin@qgcteam.com"
+                        autocomplete="username"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        maxlength="254"
+                        inputmode="email"
+                        required
+                    >
                 </div>
 
                 <div class="input-group">
-                    <label>Senha</label>
-                    <input type="password" id="senha" placeholder="••••••••" required>
+                    <label for="senha">Senha</label>
+                    <input
+                        type="password"
+                        id="senha"
+                        name="senha"
+                        placeholder="••••••••"
+                        autocomplete="current-password"
+                        maxlength="128"
+                        required
+                    >
                 </div>
+
+                <!-- Segundo fator: só aparece quando o servidor avisa
+                     (precisaCodigo). A conta sem 2FA nunca vê este campo. -->
+                <div class="input-group" id="grupo-codigo" hidden>
+                    <label for="codigo">Código do autenticador</label>
+                    <input
+                        type="text"
+                        id="codigo"
+                        name="codigo"
+                        placeholder="000000"
+                        autocomplete="one-time-code"
+                        inputmode="numeric"
+                        pattern="[0-9]*"
+                        maxlength="8"
+                    >
+                </div>
+
+                <!-- Erro do login no lugar do alert(): agora o gerenciador de
+                     senhas do navegador não perde o contexto e o leitor de tela
+                     anuncia a mensagem (role="alert"). -->
+                <p id="login-erro" class="login-erro" role="alert" hidden></p>
 
                 <button type="submit" class="btn-login">Entrar no Sistema</button>
             </form>
         </div>
     </div>
 
-    <script>
-        document.getElementById('loginForm').addEventListener('submit', async (e) => {
-            e.preventDefault();
-            
-            const email = document.getElementById('email').value;
-            const senha = document.getElementById('senha').value;
-            const btn = document.querySelector('.btn-login');
-
-            btn.textContent = 'Verificando...';
-            btn.style.opacity = '0.7';
-
-            try {
-                // Envia os dados de forma segura para o servidor
-                const response = await fetch('/api/login', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ email, senha })
-                });
-
-                const data = await response.json();
-
-                if (data.success) {
-                    // O servidor já salvou o token no Cookie. Só precisamos redirecionar.
-                    window.location.href = data.role === 'admin' ? '/admin' : '/colaborador';
-                } else {
-                    alert(data.message);
-                    btn.textContent = 'Entrar no Sistema';
-                    btn.style.opacity = '1';
-                }
-            } catch (error) {
-                alert('Erro ao conectar com o servidor.');
-                btn.textContent = 'Entrar no Sistema';
-                btn.style.opacity = '1';
-            }
-        });
-    </script>
+    <!-- Script em arquivo próprio: a CSP da tela de login proíbe script inline. -->
+    <script src="login.js" defer></script>
 </body>
 </html>
