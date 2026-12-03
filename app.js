@@ -1368,9 +1368,6 @@ const DDD_DA_LISTA = /^(?:1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[13457
 /* Palavras que aparecem no cabeçalho das listas. */
 const PALAVRA_CABECALHO = /(telefone|phone|celular|whats|fone|n[uú]mero|numero|nome|name|contato|cliente|cpf|cnpj|e-?mail|razao|empresa|endereco|cidade|bairro|uf|cep|socio)/i;
 
-/* Nomes que contam como coluna de telefone. */
-const PALAVRA_TELEFONE = /(telefone|phone|celular|whats|fone|n[uú]mero|numero|\btel\b)/i;
-
 /* CPF com dígito verificador válido. Serve só para não confundir um CPF de
    11 dígitos com telefone (DDD 11 + celular também dá 11 dígitos). */
 function cpfComDigitoValido(valor) {
