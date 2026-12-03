@@ -1811,8 +1811,24 @@ function organizarLista(origem) {
     const resultado = organizarListaBruta(texto);
 
     if (!resultado.linhas.length) {
-        if (progresso) progresso.textContent = 'Nenhum telefone encontrado. Confira se os números têm DDD.';
-        toast('Nenhum telefone encontrado. Confira se os números têm DDD.', 'erro');
+        const mensagem = 'Nenhum telefone encontrado. Confira se os números têm DDD.';
+        toast(mensagem, 'erro');
+
+        if (origem) {
+            // Arquivo sem telefone: não deixa a lista anterior pronta para importar.
+            if (destino) destino.value = '';
+
+            const colunas = $('lista-colunas');
+            if (colunas) colunas.innerHTML = '';
+
+            const painel = $('lista-mapeamento');
+            if (painel) painel.classList.add('oculto');
+
+            tabelaLista = null;
+        } else if (progresso) {
+            progresso.textContent = mensagem;
+        }
+
         return;
     }
 
