@@ -394,6 +394,8 @@ tr:hover td { background: rgba(0, 255, 128, 0.03); }
 
 /* Planilha de importação (colar/arquivo -> colunas -> Wati) */
 .lista-texto { min-height: 150px; resize: vertical; line-height: 1.5; }
+/* Caixa "qualquer formato": mais baixa, é só passagem para a conversão */
+.lista-bruta { min-height: 110px; }
 .file-row { display: flex; flex-direction: column; gap: 6px; }
 .file-row .btn-mini { align-self: flex-start; }
 .file-row input[type="file"] {

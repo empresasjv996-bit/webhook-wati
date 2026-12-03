@@ -252,7 +252,7 @@
                 <div class="section-title">
                     <div>
                         <h1>Listas</h1>
-                        <p>Cole os contatos ou envie o arquivo, confira as colunas e importe para a Wati. O processamento é local: só o <strong>Importar lista</strong> grava no painel e envia os contatos.</p>
+                        <p>Cole a lista do jeito que ela veio (ou envie o arquivo), clique em <strong>✨ Deixar no formato de envio</strong>, confira as colunas e importe para a Wati. O processamento é local: só o <strong>Importar lista</strong> grava no painel e envia os contatos.</p>
                     </div>
                     <div class="chat-actions">
                         <button class="btn-mini" onclick="limparImportacaoLista()">🧹 Limpar</button>
@@ -274,7 +274,20 @@
                     </div>
 
                     <div class="form-group">
-                        <label>Arquivo ou contatos colados</label>
+                        <label>Cole a lista em qualquer formato</label>
+                        <textarea id="lista-bruta" class="form-control lista-texto lista-bruta" placeholder="Cole do Excel, do WhatsApp, de um PDF… ou um telefone por linha.&#10;João da Silva - (11) 96666-5544&#10;Maria Souza, 11 97777-3333&#10;+55 11 98888-2222;Carlos Lima;12.345.678/0001-90"></textarea>
+                        <div class="file-row" style="margin-top: 8px;">
+                            <button class="btn-mini" type="button" onclick="organizarLista()">✨ Deixar no formato de envio</button>
+                            <small>
+                                Aceita <code>;</code>, <code>,</code>, Tab, <code>|</code> ou espaço, com ou sem cabeçalho.
+                                O painel acha o telefone, completa o DDI 55, separa o nome, remove os repetidos
+                                e mostra o resultado na caixa abaixo.
+                            </small>
+                        </div>
+                    </div>
+
+                    <div class="form-group">
+                        <label>Formato que vai para a Wati (revise aqui)</label>
                         <textarea id="lista-texto" class="form-control lista-texto" placeholder="telefone;{{1}};{{2}}&#10;5511999999999;João da Silva;12.345.678/0001-90&#10;5511888888888;Maria Souza;98.765.432/0001-10"></textarea>
                         <small class="mapa-ajuda" style="display: block; margin-top: 8px;">
                             <strong>Formato:</strong> 1ª linha = cabeçalho · <code>telefone</code> obrigatório ·
@@ -287,7 +300,7 @@
                     <div class="file-row">
                         <input id="lista-arquivo" type="file" accept=".txt,.csv" onchange="lerArquivoLista(this)">
                         <button class="btn-mini" type="button" onclick="baixarModeloLista()">⬇ Baixar modelo .csv</button>
-                        <small>Formatos aceitos: .csv e .txt (com ou sem cabeçalho)</small>
+                        <small>Formatos aceitos: .csv e .txt (com ou sem cabeçalho) — o arquivo passa pela mesma conversão</small>
                     </div>
 
                     <button class="btn-primary" style="margin-top: 18px" onclick="analisarLista()">Analisar colunas</button>

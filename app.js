@@ -1348,6 +1348,344 @@ function lerTabelaCsv(texto) {
     return { colunas, linhas: dados.filter((linha) => linha.some((celula) => celula)) };
 }
 
+/* ---------------------------------------------------------
+   COLE EM QUALQUER FORMATO -> FORMATO DE ENVIO
+   ---------------------------------------------------------
+   A caixa "cole a lista em qualquer formato" aceita texto de
+   Excel, do WhatsApp, de banco, de PDF copiado… separado por
+   ; Tab | , ou dois espaços, com ou sem cabeçalho, e devolve o
+   formato que a tela envia:
+
+       telefone;nome;{{1}};{{2}}
+
+   Telefone só com dígitos e DDI 55, sem repetir, sempre na
+   primeira coluna. Roda no navegador: nada vai para o servidor.
+   --------------------------------------------------------- */
+
+/* DDDs em uso no Brasil (ANATEL) — o mesmo conjunto de telefone.js. */
+const DDD_DA_LISTA = /^(?:1[1-9]|2[12478]|3[1-578]|4[1-9]|5[1345]|6[1-9]|7[134579]|8[1-9]|9[1-9])$/;
+
+/* Palavras que aparecem no cabeçalho das listas. */
+const PALAVRA_CABECALHO = /(telefone|phone|celular|whats|fone|n[uú]mero|numero|nome|name|contato|cliente|cpf|cnpj|e-?mail|razao|empresa|endereco|cidade|bairro|uf|cep|socio)/i;
+
+/* Nomes que contam como coluna de telefone. */
+const PALAVRA_TELEFONE = /(telefone|phone|celular|whats|fone|n[uú]mero|numero|\btel\b)/i;
+
+/* CPF com dígito verificador válido. Serve só para não confundir um CPF de
+   11 dígitos com telefone (DDD 11 + celular também dá 11 dígitos). */
+function cpfComDigitoValido(valor) {
+    const digitos = apenasNumeros(valor);
+    if (!/^\d{11}$/.test(digitos) || /^(\d)\1{10}$/.test(digitos)) return false;
+
+    const digito = (posicoes) => {
+        let soma = 0;
+        for (let i = 0; i < posicoes; i += 1) soma += parseInt(digitos[i], 10) * (posicoes + 1 - i);
+        const resto = (soma * 10) % 11;
+        return resto === 10 ? 0 : resto;
+    };
+
+    return digito(9) === parseInt(digitos[9], 10) && digito(10) === parseInt(digitos[10], 10);
+}
+
+/* Telefone no padrão da Wati: só dígitos, DDI 55 na frente.
+   '' = não é telefone (CPF, CNPJ, CEP ou número pela metade). */
+function telefoneDaLista(valor) {
+    const digitos = apenasNumeros(valor).replace(/^0+/, '');
+
+    // Já veio com DDI: 55 + DDD + 8 ou 9 dígitos.
+    if (digitos.length === 12 || digitos.length === 13) {
+        if (digitos.slice(0, 2) !== '55') return '';
+        if (!DDD_DA_LISTA.test(digitos.slice(2, 4))) return '';
+        return digitos;
+    }
+
+    // 10/11 dígitos = DDD + número (o 9º dígito fica para o "Verificar").
+    if (digitos.length !== 10 && digitos.length !== 11) return '';
+    if (!DDD_DA_LISTA.test(digitos.slice(0, 2))) return '';
+
+    return '55' + digitos;
+}
+
+/* O que a célula parece ser: telefone, cpf, cnpj, email, cep, texto ou outro. */
+function tipoDaCelula(valor) {
+    const texto = String(valor == null ? '' : valor).replace(/\s+/g, ' ').trim();
+    if (!texto) return '';
+
+    const digitos = apenasNumeros(texto);
+    // Tem cara de telefone digitado: (11) 96666-5544, 11 9 6666-5544, +55...
+    const comMascara = /[()]/.test(texto) || /\d[\s.-]\d/.test(texto) || /^\+?55/.test(texto);
+
+    if (telefoneDaLista(texto)) {
+        // "João da Silva - (11) 96666-5544" é uma linha de texto com telefone
+        // dentro (quem separa é o telefoneNoTexto), não uma célula de telefone.
+        if (/[a-zA-ZÀ-ÿ]{3,}/.test(texto)) return 'texto';
+        return (cpfComDigitoValido(texto) && !comMascara) ? 'cpf' : 'telefone';
+    }
+
+    if (cpfComDigitoValido(texto)) return 'cpf';
+    if (/@/.test(texto)) return 'email';
+    if (digitos.length === 14) return 'cnpj';
+    if (/^\d{5}-?\d{3}$/.test(texto)) return 'cep';
+    if (/[a-zA-ZÀ-ÿ]/.test(texto)) return 'texto';
+
+    return 'outro';
+}
+
+/* Telefone quando a célula é só o número (com ou sem máscara).
+   '' = a célula tem texto junto ("João - (11) 96666-5544"). */
+function telefoneLimpo(valor) {
+    const texto = String(valor == null ? '' : valor).trim();
+    if (!texto) return '';
+    if (!/^[\s+().\d-]+$/.test(texto)) return '';
+
+    return telefoneDaLista(texto);
+}
+
+/* Separador da linha: o sinal que mais aparece. Sem nenhum, a linha
+   inteira é uma célula ("João da Silva (11) 96666-5544"). */
+function separadorDaLinha(linha) {
+    let escolhido = '';
+    let maior = 0;
+
+    [';', '\t', '|', ','].forEach((separador) => {
+        const total = String(linha).split(separador).length - 1;
+        if (total > maior) { maior = total; escolhido = separador; }
+    });
+
+    return escolhido;
+}
+
+/* Células de uma linha: separador ; Tab | , ou dois espaços. */
+function celulasDaLinha(linha) {
+    const separador = separadorDaLinha(linha);
+
+    if (separador) return dividirLinhaCsv(linha, separador);
+    if (/\s{2,}/.test(linha)) return linha.split(/\s{2,}/).map((parte) => parte.trim());
+
+    return [String(linha).trim()];
+}
+
+/* Tira telefone, data, e-mail, "Tel:" e a mensagem do export do WhatsApp,
+   deixando só o nome que estava junto do número. */
+function nomeSemTelefone(texto, telefone) {
+    return String(texto || '')
+        .split(telefone).join(' ')
+        .replace(/\S+@\S+\.\S+/g, ' ')
+        .replace(/\[\d{2}\/\d{2}\/\d{2,4}[^\]]*\]/g, ' ')
+        .replace(/\b(tel|telefone|celular|whatsapp|whats|fone|contato)\b\.?\s*:?/gi, ' ')
+        .replace(/:\s.*$/, ' ')
+        .split(/[|;]+/).join(' ')
+        .split(/\s+[-–—]+\s+/).join(' ')
+        .replace(/\s{2,}/g, ' ')
+        .replace(/^[\s\-–—:;,.()]+/, '')
+        .replace(/[\s\-–—:;,.()]+$/, '')
+        .trim();
+}
+
+/* Telefone perdido no meio do texto ("João da Silva - (11) 96666-5544").
+   Devolve o telefone e o nome que sobrou; null quando não acha nada. */
+function telefoneNoTexto(texto) {
+    const bruto = String(texto || '');
+    const achados = bruto.match(/\+?\d[\d\s().-]{7,}\d/g) || [];
+
+    for (let i = 0; i < achados.length; i += 1) {
+        const achado = achados[i];
+        const telefone = telefoneDaLista(achado);
+        if (!telefone) continue;
+
+        // 11 dígitos que são um CPF válido e não têm cara de telefone.
+        if (cpfComDigitoValido(achado) && !/[()+-]|\d[ .-]\d/.test(achado)) continue;
+
+        return { telefone, nome: nomeSemTelefone(bruto, achado) };
+    }
+
+    return null;
+}
+
+/* Texto colado (qualquer formato) -> { cabecalho, linhas, ignoradas, duplicados }.
+   linhas = uma linha por telefone, com o telefone na 1ª coluna. */
+function organizarListaBruta(texto) {
+    const resultado = { cabecalho: [], linhas: [], ignoradas: 0, duplicados: 0 };
+
+    const cruas = String(texto || '')
+        .replace(/^\uFEFF/, '')
+        .replace(/\r\n?/g, '\n')
+        .split('\n')
+        .map((linha) => linha.trim())
+        .filter((linha) => linha && !/^[-=_*~•·|;\s]+$/.test(linha));
+
+    if (!cruas.length) return resultado;
+
+    const celulas = cruas.map((linha) => celulasDaLinha(linha));
+
+    // 1) Cabeçalho = 1ª linha só com nomes de coluna (sem telefone nenhum).
+    let cabecalho = null;
+    const primeira = celulas[0];
+    const ehCabecalho = !primeira.some((celula) => tipoDaCelula(celula) === 'telefone') &&
+        primeira.every((celula) => apenasNumeros(celula).length < 10) &&
+        primeira.some((celula) => PALAVRA_CABECALHO.test(celula));
+
+    if (ehCabecalho) {
+        cabecalho = primeira.slice();
+        celulas.shift();
+    }
+
+    if (!celulas.length) return resultado;
+
+    // 2) Onde está o telefone: a coluna com mais células que são só o número.
+    const posicoes = celulas.map((linha) => {
+        for (let i = 0; i < linha.length; i += 1) {
+            if (telefoneLimpo(linha[i])) return i;
+        }
+        return -1;
+    });
+
+    const contagemPosicoes = {};
+    posicoes.forEach((posicao) => {
+        if (posicao >= 0) contagemPosicoes[posicao] = (contagemPosicoes[posicao] || 0) + 1;
+    });
+
+    let indiceTelefone = -1;
+    Object.keys(contagemPosicoes).map(Number).forEach((posicao) => {
+        if (indiceTelefone < 0 || contagemPosicoes[posicao] > contagemPosicoes[indiceTelefone]) indiceTelefone = posicao;
+    });
+
+    // 3) Uma linha por telefone: o telefone sai da linha e as outras células
+    //    (nome, cpf, cnpj…) ficam na ordem em que estavam.
+    const vistos = new Set();
+    const registros = [];
+
+    celulas.forEach((linha, indice) => {
+        const posicao = posicoes[indice];
+        let telefone = posicao >= 0 ? telefoneLimpo(linha[posicao]) : '';
+        const extras = [];
+
+        if (telefone) {
+            linha.forEach((celula, i) => {
+                if (i !== posicao) extras.push(celula);
+            });
+        } else {
+            const achado = telefoneNoTexto(linha.filter(Boolean).join(', '));
+            if (!achado) { resultado.ignoradas += 1; return; }
+
+            telefone = achado.telefone;
+
+            if (cabecalho) {
+                // Tabela com cabeçalho: as outras células continuam valendo,
+                // a que trazia o número no meio do texto fica só com o nome.
+                let limpou = false;
+
+                linha.forEach((celula) => {
+                    const dentro = limpou ? null : telefoneNoTexto(celula);
+
+                    if (!dentro || dentro.telefone !== telefone) {
+                        if (celula) extras.push(celula);
+                        return;
+                    }
+
+                    if (dentro.nome) extras.push(dentro.nome);
+                    limpou = true;
+                });
+
+                if (!limpou && achado.nome) extras.unshift(achado.nome);
+            } else if (achado.nome) {
+                // Linha de texto livre (sem cabeçalho): o resto é o nome.
+                extras.push(achado.nome);
+            }
+        }
+
+        if (vistos.has(telefone)) { resultado.duplicados += 1; return; }
+        vistos.add(telefone);
+
+        registros.push({ telefone, extras });
+    });
+
+    if (!registros.length) return resultado;
+
+    // 4) Colunas de apoio: todas menos a do telefone e as que ficaram vazias.
+    const largura = registros.reduce((maior, registro) => Math.max(maior, registro.extras.length), 0);
+    const colunas = [];
+
+    for (let i = 0; i < largura; i += 1) {
+        const vazia = registros.every((registro) => !String(registro.extras[i] == null ? '' : registro.extras[i]).trim());
+        if (!vazia) colunas.push(i);
+    }
+
+    // Nome de cada coluna no cabeçalho original (o telefone sai da lista).
+    const cabecalhoExtra = [];
+    if (cabecalho) {
+        cabecalho.forEach((nome, i) => {
+            if (i !== indiceTelefone) cabecalhoExtra.push(nome);
+        });
+    }
+
+    // Tipo de cada coluna (o que mais aparece) — só para nomear sem cabeçalho.
+    const tipoDaColuna = {};
+    colunas.forEach((indice) => {
+        const contagem = {};
+
+        registros.forEach((registro) => {
+            const tipo = tipoDaCelula(registro.extras[indice]);
+            if (tipo) contagem[tipo] = (contagem[tipo] || 0) + 1;
+        });
+
+        const tipos = Object.keys(contagem).sort((a, b) => contagem[b] - contagem[a]);
+        tipoDaColuna[indice] = tipos[0] || '';
+    });
+
+    // 5) Cabeçalho do resultado: o do arquivo manda; sem ele, o conteúdo nomeia.
+    const usados = new Set(['telefone']);
+    let variaveis = 0;
+
+    resultado.cabecalho = ['telefone'];
+
+    colunas.forEach((indice) => {
+        const doArquivo = String(cabecalhoExtra[indice] || '').trim();
+        if (doArquivo && !usados.has(normalizarChave(doArquivo))) {
+            usados.add(normalizarChave(doArquivo));
+            resultado.cabecalho.push(doArquivo);
+            return;
+        }
+
+        const tipo = tipoDaColuna[indice];
+        const palpite = tipo === 'texto' ? 'nome' : tipo;
+        if (palpite && palpite !== 'outro' && !usados.has(palpite)) {
+            usados.add(palpite);
+            resultado.cabecalho.push(palpite);
+            return;
+        }
+
+        variaveis += 1;
+        usados.add(String(variaveis));
+        resultado.cabecalho.push('{{' + variaveis + '}}');
+    });
+
+    // 6) Linhas no formato de envio (; entre as colunas). A 1ª coluna é sempre
+    //    o telefone já normalizado.
+    resultado.linhas = registros.map((registro) => {
+        const linha = [registro.telefone];
+
+        colunas.forEach((indice) => {
+            const valor = String(registro.extras[indice] == null ? '' : registro.extras[indice]);
+            linha.push(valor.replace(/\s+/g, ' ').trim().split(';').join(','));
+        });
+
+        return linha;
+    });
+
+    return resultado;
+}
+
+/* Texto final no formato de envio (cabeçalho + linhas com ;). */
+function textoDaListaOrganizada(resultado) {
+    if (!resultado || !resultado.linhas || !resultado.linhas.length) return '';
+
+    const linhas = [resultado.cabecalho.join(';')];
+    resultado.linhas.forEach((linha) => linhas.push(linha.join(';')));
+
+    return linhas.join('\n');
+}
+
 function lerMapaMemoria() {
     try {
         const bruto = window.localStorage.getItem(MAPA_MEMORIA_CHAVE);
@@ -1459,6 +1797,43 @@ function analisarLista() {
     if (progresso) progresso.textContent = '';
 }
 
+/* Converte o texto da caixa "qualquer formato" (ou o que já está na caixa de
+   contatos) para o formato de envio, joga o resultado na caixa de contatos e
+   já abre o vínculo de colunas. origem = nome do arquivo, quando veio de um. */
+function organizarLista(origem) {
+    const bruta = $('lista-bruta');
+    const destino = $('lista-texto');
+    const progresso = $('lista-progresso');
+    const texto = String((bruta && bruta.value) || (destino && destino.value) || '').trim();
+
+    if (!texto) {
+        toast('Cole a lista antes de converter.', 'erro');
+        return;
+    }
+
+    const resultado = organizarListaBruta(texto);
+
+    if (!resultado.linhas.length) {
+        if (progresso) progresso.textContent = 'Nenhum telefone encontrado. Confira se os números têm DDD.';
+        toast('Nenhum telefone encontrado. Confira se os números têm DDD.', 'erro');
+        return;
+    }
+
+    if (destino) destino.value = textoDaListaOrganizada(resultado);
+    if (bruta && bruta !== destino) bruta.value = '';
+
+    // Já mostra o vínculo das colunas, sem precisar clicar em "Analisar colunas".
+    analisarLista();
+
+    const partes = [resultado.linhas.length + ' contato(s) no formato de envio'];
+    if (resultado.duplicados) partes.push(resultado.duplicados + ' repetido(s) removido(s)');
+    if (resultado.ignoradas) partes.push(resultado.ignoradas + ' linha(s) sem telefone ignorada(s)');
+
+    const mensagem = (origem ? origem + ': ' : '') + partes.join(' · ') + '.';
+    if (progresso) progresso.textContent = mensagem;
+    toast(mensagem);
+}
+
 function lerArquivoLista(input) {
     const arquivo = input && input.files && input.files[0];
     if (!arquivo) return;
@@ -1466,12 +1841,14 @@ function lerArquivoLista(input) {
     const leitor = new FileReader();
 
     leitor.onload = () => {
-        const campo = $('lista-texto');
+        // O arquivo entra na caixa "qualquer formato": pode vir com ; , Tab,
+        // cabeçalho diferente, telefone com máscara… a conversão resolve.
+        const bruta = $('lista-bruta');
+        const campo = bruta || $('lista-texto');
         if (!campo) return;
 
         campo.value = String(leitor.result || '').trim();
-        toast('Arquivo carregado: ' + arquivo.name);
-        analisarLista();
+        organizarLista(arquivo.name);
     };
 
     leitor.onerror = () => toast('Não foi possível ler o arquivo.', 'erro');
@@ -4316,7 +4693,7 @@ window.fetch = async function (...argumentos) {
    listas já importadas continuam na tabela abaixo.
    --------------------------------------------------------- */
 function limparImportacaoLista() {
-    ['lista-nome', 'lista-texto', 'lista-arquivo'].forEach((id) => {
+    ['lista-nome', 'lista-bruta', 'lista-texto', 'lista-arquivo'].forEach((id) => {
         const campo = $(id);
         if (campo) campo.value = '';
     });
