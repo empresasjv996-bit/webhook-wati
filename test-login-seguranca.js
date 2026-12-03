@@ -117,6 +117,52 @@ assert.strictEqual(seguranca.origemPermitida({ method: 'POST', headers: { 'sec-f
 assert.strictEqual(seguranca.origemPermitida({ method: 'POST', headers: { host } }), true);
 testes += 6;
 
+// --- origem atrás de proxy / domínio próprio -----------------------------
+// porta no Origin e Host sem porta (ou o contrário) é o mesmo host
+assert.strictEqual(
+    seguranca.origemPermitida({ method: 'POST', headers: { origin: `https://${host}:443`, host } }),
+    true
+);
+assert.strictEqual(
+    seguranca.origemPermitida({ method: 'POST', headers: { origin: `https://${host}`, host: `${host}:10000` } }),
+    true
+);
+// same-site (www, subdomínio do mesmo domínio) do próprio host passa
+assert.strictEqual(
+    seguranca.origemPermitida({ method: 'POST', headers: { origin: `https://${host}`, host, 'sec-fetch-site': 'same-site' } }),
+    true
+);
+// same-site de outro host continua barrado
+assert.strictEqual(
+    seguranca.origemPermitida({ method: 'POST', headers: { origin: 'https://outro.onrender.com', host, 'sec-fetch-site': 'same-site' } }),
+    false
+);
+// domínio próprio encaminhado pelo proxy do Render
+assert.strictEqual(
+    seguranca.origemPermitida({
+        method: 'POST',
+        headers: { origin: 'https://painel.qgcteam.com.br', host: 'interno:10000', 'x-forwarded-host': 'painel.qgcteam.com.br' }
+    }),
+    true
+);
+// "Origin: null" (iframe sandbox / página local) continua recusado
+assert.strictEqual(seguranca.origemPermitida({ method: 'POST', headers: { origin: 'null', host } }), false);
+testes += 6;
+
+// --- diagnóstico da recusa ----------------------------------------------
+const detalhe = seguranca.descreverOrigem({
+    method: 'POST',
+    headers: { origin: 'https://site-malicioso.com', host, 'x-forwarded-host': 'painel.qgcteam.com.br' }
+});
+assert.ok(detalhe.indexOf('origin=https://site-malicioso.com') >= 0, 'detalhe mostra o Origin recebido');
+assert.ok(detalhe.indexOf(`host=${host}`) >= 0, 'detalhe mostra o Host recebido');
+assert.ok(detalhe.indexOf('x-forwarded-host=painel.qgcteam.com.br') >= 0, 'detalhe mostra o host do proxy');
+assert.ok(
+    detalhe.indexOf('hosts-aceitos=') >= 0 && detalhe.indexOf(host) >= 0,
+    'detalhe lista os hosts aceitos'
+);
+testes += 4;
+
 // --- senha.js -----------------------------------------------------------
 const hash = gerarHash('Qgc#Painel2026');
 assert.strictEqual(verificarSenha('Qgc#Painel2026', hash), true);

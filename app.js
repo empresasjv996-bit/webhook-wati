@@ -53,22 +53,30 @@ function formatarData(valor) {
    "[object Object]" e escondia a causa real da falha. */
 function mensagemDoErro(dados, padrao) {
     const valores = dados ? [dados.message, dados.erro, dados.error, dados.aviso] : [];
+    let mensagem = '';
 
-    for (let i = 0; i < valores.length; i++) {
+    for (let i = 0; i < valores.length && !mensagem; i++) {
         const valor = valores[i];
 
-        if (typeof valor === 'string' && valor.trim()) return valor.trim();
-        if (typeof valor === 'number') return String(valor);
-
-        if (valor && typeof valor === 'object') {
+        if (typeof valor === 'string' && valor.trim()) mensagem = valor.trim();
+        else if (typeof valor === 'number') mensagem = String(valor);
+        else if (valor && typeof valor === 'object') {
             try {
                 const texto = JSON.stringify(valor);
-                if (texto && texto !== '{}') return texto;
+                if (texto && texto !== '{}') mensagem = texto;
             } catch (erro) { /* cai no padrão */ }
         }
     }
 
-    return padrao;
+    if (!mensagem) mensagem = padrao;
+
+    /* A recusa de CSRF volta com `detalhe` (Origin, Host e hosts aceitos).
+       Mostrar junto economiza a caça ao log do Render quando a aba está aberta
+       em outro endereço (proxy, domínio próprio, preview antigo). */
+    const detalhe = dados && typeof dados.detalhe === 'string' ? dados.detalhe.trim() : '';
+    if (detalhe && mensagem.indexOf(detalhe) === -1) mensagem += ' (' + detalhe + ')';
+
+    return mensagem;
 }
 
 /* Quem enviou: painel, campanha ou Wati (mensagens antigas não têm autor). */

@@ -97,7 +97,16 @@
                 return;
             }
 
-            mostrarErro(dados.message || 'Não foi possível entrar.');
+            /* Recusa de CSRF (aba aberta em outro endereço / proxy): o servidor
+               manda o detalhe técnico, que fica no console, e a tela pede o
+               recarregamento em vez de só dizer "origem não confere". */
+            const recusa = String(dados.detalhe || '').trim();
+            if (recusa) console.warn('Login recusado pela checagem de origem: ' + recusa);
+
+            mostrarErro(
+                (dados.message || 'Não foi possível entrar.')
+                + (recusa ? ' Recarregue a página (Ctrl+Shift+R) e tente de novo.' : '')
+            );
             campoSenha.value = '';
             campoSenha.focus();
             ocupado(false);

@@ -209,11 +209,19 @@ app.use('/api', (req, res, next) => {
    qualquer efeito. Requisição de script (curl, webhook) não manda Origin nem
    Sec-Fetch-Site e continua passando. */
 app.use('/api', (req, res, next) => {
-    if (!loginSeguranca.origemPermitida(req)) {
-        return res.status(403).json({ success: false, message: 'Requisição recusada: origem não confere.' });
-    }
+    if (loginSeguranca.origemPermitida(req)) return next();
 
-    next();
+    const detalhe = loginSeguranca.descreverOrigem(req);
+    console.warn('CSRF: ' + String(req.method || '') + ' ' + req.originalUrl + ' recusado - ' + detalhe);
+
+    /* `detalhe` só repete o que o próprio navegador mandou (Origin/Host/proxy),
+       então não vaza segredo e mostra na hora se o problema é proxy, domínio
+       próprio ou aba antiga aberta em outro endereço. */
+    return res.status(403).json({
+        success: false,
+        message: 'Requisição recusada: origem não confere.',
+        detalhe
+    });
 });
 
 /* ---------------------------------------------------------

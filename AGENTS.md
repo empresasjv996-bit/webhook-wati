@@ -23,6 +23,11 @@ Produção: `https://webhook-wati.onrender.com`
 - Autenticação: JWT em cookie (`jsonwebtoken`), papéis `admin` / `colaborador`.
   O login passa por `login-seguranca.js` (trava de tentativas por e-mail/IP,
   política de senha, IP real atrás do proxy e checagem de origem).
+  A checagem de origem (CSRF) compara só o **host** — sem porta/protocolo — e
+  aceita Host, `x-forwarded-host` do proxy e `APP_URL`/`PUBLIC_URL`/`PANEL_URL`/
+  `RENDER_EXTERNAL_URL` do ambiente; assim domínio próprio e preview do Render
+  funcionam. Quando recusa, o 403 volta com `detalhe` (Origin, Host, hosts
+  aceitos) e o painel mostra isso na mensagem + `console.warn` no servidor.
   Admin padrão em ambiente novo: `admin@qgcteam.com` / `123456` (trocar).
 
 ## 2. Comandos

@@ -257,6 +257,42 @@ function descreverAgente(req) {
     return String(ua || 'sem user-agent').slice(0, 180);
 }
 
+/* Hosts que o app reconhece como ele mesmo: o Host da requisição, o que o proxy
+   do Render encaminha (x-forwarded-host) e a URL pública do ambiente. A
+   comparação é só pelo host - sem protocolo e sem porta - porque atrás do proxy
+   o navegador pode mandar `Origin: https://host:443` enquanto o Host chega sem
+   a porta (ou o contrário). Domínio próprio apontado para o Render entra por
+   APP_URL/PUBLIC_URL/PANEL_URL/RENDER_EXTERNAL_URL, então ele também confere. */
+function hostsConhecidos(req) {
+    const hosts = new Set();
+    const cabecalhos = (req && req.headers) || {};
+
+    const adicionar = (valor) => {
+        String(valor === null || valor === undefined ? '' : valor)
+            .split(',')
+            .map((pedaco) => pedaco.trim())
+            .filter(Boolean)
+            .forEach((item) => {
+                try {
+                    const alvo = new URL(item.includes('://') ? item : 'http://' + item);
+                    if (alvo.hostname) hosts.add(alvo.hostname.toLowerCase());
+                } catch (erro) {
+                    const limpo = item.replace(/:\d+$/, '').toLowerCase();
+                    if (limpo) hosts.add(limpo);
+                }
+            });
+    };
+
+    adicionar(cabecalhos.host);
+    adicionar(cabecalhos['x-forwarded-host']);
+    adicionar(process.env.APP_URL);
+    adicionar(process.env.PUBLIC_URL);
+    adicionar(process.env.PANEL_URL);
+    adicionar(process.env.RENDER_EXTERNAL_URL);
+
+    return hosts;
+}
+
 /* CSRF: navegador manda Sec-Fetch-Site (Chrome/Edge/Firefox/Safari atuais) e
    Origin em POST cross-site. Requisição sem esses cabeçalhos vem de script
    (curl, webhook da Wati) e não carrega cookie de outro site. */
@@ -264,19 +300,38 @@ function origemPermitida(req) {
     const metodo = String((req && req.method) || 'GET').toUpperCase();
     if (metodo === 'GET' || metodo === 'HEAD' || metodo === 'OPTIONS') return true;
 
-    const fetchSite = String((req.headers && req.headers['sec-fetch-site']) || '').toLowerCase();
-    if (fetchSite === 'cross-site' || fetchSite === 'same-site') return false;
+    const cabecalhos = (req && req.headers) || {};
 
-    const origem = req.headers && req.headers.origin;
+    /* cross-site é recusado direto. same-site não é ataque por si só (pode ser
+       o www do próprio domínio ou um proxy): cai na conferência de host. */
+    const fetchSite = String(cabecalhos['sec-fetch-site'] || '').toLowerCase();
+    if (fetchSite === 'cross-site') return false;
+
+    const origem = cabecalhos.origin;
     if (!origem) return true;
 
     try {
         const alvo = new URL(origem);
-        const host = String(req.headers.host || '').toLowerCase();
-        return alvo.host.toLowerCase() === host;
+        const hostDaOrigem = String(alvo.hostname || '').toLowerCase();
+        return Boolean(hostDaOrigem) && hostsConhecidos(req).has(hostDaOrigem);
     } catch (erro) {
-        return false;
+        return false;   // "Origin: null" ou valor inválido
     }
+}
+
+/* Uma linha explicando por que a requisição foi recusada (log/retorno do erro).
+   Serve para descobrir, em produção, se o problema é proxy, domínio ou aba
+   antiga - sem expor cookie, token ou IP. */
+function descreverOrigem(req) {
+    const cabecalhos = (req && req.headers) || {};
+    const hosts = Array.from(hostsConhecidos(req));
+
+    return 'metodo=' + String((req && req.method) || 'GET')
+        + ' origin=' + (cabecalhos.origin || '(nenhum)')
+        + ' host=' + (cabecalhos.host || '(nenhum)')
+        + ' x-forwarded-host=' + (cabecalhos['x-forwarded-host'] || '(nenhum)')
+        + ' sec-fetch-site=' + (cabecalhos['sec-fetch-site'] || '(nenhum)')
+        + ' hosts-aceitos=' + (hosts.length ? hosts.join(',') : '(nenhum)');
 }
 
 /* =========================================================
@@ -536,5 +591,7 @@ module.exports = {
     base32Decodificar,
     ipDoCliente,
     descreverAgente,
-    origemPermitida
+    origemPermitida,
+    hostsConhecidos,
+    descreverOrigem
 };
