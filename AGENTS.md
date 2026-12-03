@@ -92,7 +92,10 @@ do processo e **desaparecem ao reiniciar**. Consequências práticas:
   = mesmo saneamento do envio) e soma broadcasts repetidos sem contar duas vezes;
   a rota devolve `{ configurada, atualizado_em, erro, campanhas: { id: números } }`
   e, sem Wati configurada, responde `configurada:false` (o painel cai para os
-  eventos do webhook). O cartão mostra as duas linhas: "Webhook" e "📡 Wati".
+  eventos do webhook). Cada cartão tem **uma lista só de estatísticas** no pé
+  (Enviados, Entregues, Lidos, Falhas, Na fila, Progresso): quando a Wati
+  respondeu os números dela mandam e o selo diz `📡 Wati`; sem resposta, vale o
+  webhook e o selo diz `Webhook`.
 - Testes de referência: `test-campanhas-colaborador.js` (tela/filtros) e
   `test-campanhas-wati.js` (cruzamento com a Wati).
 

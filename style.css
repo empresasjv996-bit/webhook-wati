@@ -522,20 +522,28 @@ tr:hover td { background: rgba(0, 255, 128, 0.03); }
 .campanha-status.cancelada { color: #ff9b9b; border-color: rgba(255, 68, 68, 0.4); background: rgba(255, 68, 68, 0.12); }
 .progresso { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.07); overflow: hidden; }
 .progresso span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #00ff80, #00c46a); transition: width 0.4s ease; }
-.campanha-numeros { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 0.76rem; color: var(--text-muted); }
-.campanha-numeros strong { color: #fff; }
-.campanha-numeros .numero-entregue strong { color: #7CFFB2; }
-.campanha-numeros .numero-lido strong { color: #9fd8ff; }
-
-/* Números oficiais da Wati, logo abaixo dos números do webhook */
-.campanha-wati {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px;
-    font-size: 0.76rem; color: var(--text-muted);
-    border-top: 1px dashed rgba(255, 255, 255, 0.1); padding-top: 9px;
+/* Estatísticas da campanha: uma lista só, no pé do cartão */
+.campanha-estatisticas {
+    display: flex; flex-direction: column; gap: 8px;
+    border-top: 1px dashed rgba(255, 255, 255, 0.1); padding-top: 10px;
 }
-.campanha-wati strong { color: #fff; }
-.campanha-wati .numero-entregue strong { color: #7CFFB2; }
-.campanha-wati .numero-lido strong { color: #9fd8ff; }
+.campanha-estatisticas-topo {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 0.62rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-muted);
+}
+.campanha-estatisticas-lista { display: grid; grid-template-columns: repeat(auto-fit, minmax(86px, 1fr)); gap: 6px 8px; }
+.campanha-estatistica {
+    display: flex; flex-direction: column; gap: 1px; min-width: 0;
+    background: rgba(255, 255, 255, 0.035); border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: 10px; padding: 6px 9px;
+}
+.campanha-estatistica > span { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+.campanha-estatistica > strong { font-size: 0.85rem; color: #fff; }
+.campanha-estatistica.entregue > strong { color: #7CFFB2; }
+.campanha-estatistica.lido > strong { color: #9fd8ff; }
+.campanha-estatistica.falha > strong { color: #ff9b9b; }
+.campanha-estatistica.fila > strong { color: #ffd479; }
 .selo-wati {
     font-size: 0.56rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
     color: #7CFFB2; border: 1px solid rgba(0, 255, 128, 0.4);
@@ -612,7 +620,7 @@ tr:hover td { background: rgba(0, 255, 128, 0.03); }
     .resumo-chip strong { font-size: 0.95rem; }
     .campanha-grupo { flex-direction: column; align-items: flex-start; gap: 2px; }
     .campanha-meta { font-size: 0.68rem; gap: 2px 10px; }
-    .campanha-numeros { font-size: 0.72rem; gap: 4px 10px; }
+    .campanha-estatisticas-lista { grid-template-columns: 1fr 1fr; gap: 4px 6px; }
     .campanha-destino { flex-direction: column; align-items: stretch; gap: 6px; }
     .campanha-destino > span { white-space: normal; }
     .campanha-destino-select { width: 100%; max-width: none; }

@@ -3788,8 +3788,6 @@ function cartaoCampanha(campanha) {
     const entregues = Number(campanha.entregues) || 0;
     const lidos = Number(campanha.lidos) || 0;
     const falhas = Number(campanha.falhas) || 0;
-    const feitos = enviados + falhas;
-    const percentual = total ? Math.min(100, Math.round((feitos / total) * 100)) : 0;
     const status = String(campanha.status || '');
     const mensagem = String(campanha.mensagem || '');
     const ehTemplate = campanha.canal === 'template';
@@ -3804,20 +3802,47 @@ function cartaoCampanha(campanha) {
     if (status === 'ativa' || status === 'pausada') botoes.push('<button class="btn-mini" data-acao="cancelar">✕ Cancelar</button>');
     botoes.push('<button class="btn-mini" data-acao="excluir">🗑️</button>');
 
-    /* A mesma campanha vista pela Wati: enviados/entregues/lidos/falhas
-       oficiais. Quando a Wati não respondeu, o cartão fica só com os eventos. */
+    /* Uma lista só de estatísticas, no pé do cartão. Quando a Wati respondeu, os
+       números oficiais do broadcast mandam (selo 📡 Wati); sem resposta, valem os
+       eventos do webhook (selo Webhook) — a tela nunca fica sem número. */
     const wati = estatisticasWati[String(campanha.id)] || null;
-    const naFilaWati = wati && Number(wati.pendentes) ? `<span>${Number(wati.pendentes)} na fila</span>` : '';
-    const numerosWati = wati
-        ? `
-            <div class="campanha-wati">
-                <span class="selo-wati">📡 Wati</span>
-                <span><strong>${Number(wati.enviados) || 0}</strong>/${Number(wati.total) || total} enviados</span>
-                <span class="numero-entregue"><strong>${Number(wati.entregues) || 0}</strong> entregues</span>
-                <span class="numero-lido"><strong>${Number(wati.lidos) || 0}</strong> lidos</span>
-                <span>${Number(wati.falhas) || 0} falha(s)</span>${naFilaWati}
-            </div>`
-        : '';
+    const daWati = Boolean(wati) && [wati.total, wati.enviados, wati.entregues, wati.lidos, wati.falhas]
+        .some((valor) => Number(valor) > 0);
+
+    const numero = (chave, alternativa) => {
+        const valor = daWati ? Number(wati[chave]) : NaN;
+        return Number.isFinite(valor) ? valor : alternativa;
+    };
+
+    const totalTela = daWati && Number(wati.total) ? Number(wati.total) : total;
+    const enviadosTela = numero('enviados', enviados);
+    const entreguesTela = numero('entregues', entregues);
+    const lidosTela = numero('lidos', lidos);
+    const falhasTela = numero('falhas', falhas);
+    const pendentesTela = daWati ? Number(wati.pendentes) || 0 : Number(campanha.pendentes) || 0;
+    const feitosTela = enviadosTela + falhasTela;
+    const percentualTela = totalTela ? Math.min(100, Math.round((feitosTela / totalTela) * 100)) : 0;
+
+    const seloOrigem = daWati
+        ? '<span class="selo-wati" title="Números oficiais do broadcast na Wati">📡 Wati</span>'
+        : '<span class="selo-local" title="Números dos eventos recebidos pelo webhook">Webhook</span>';
+
+    const itensEstatistica = [
+        { rotulo: 'Enviados', valor: `${enviadosTela}/${totalTela}`, classe: '' },
+        { rotulo: 'Entregues', valor: entreguesTela, classe: 'entregue' },
+        { rotulo: 'Lidos', valor: lidosTela, classe: 'lido' },
+        { rotulo: 'Falhas', valor: falhasTela, classe: 'falha' }
+    ];
+
+    if (pendentesTela > 0) itensEstatistica.push({ rotulo: 'Na fila', valor: pendentesTela, classe: 'fila' });
+
+    itensEstatistica.push({ rotulo: 'Progresso', valor: `${percentualTela}%`, classe: '' });
+
+    const listaEstatisticas = itensEstatistica.map((item) => `
+                    <div class="campanha-estatistica${item.classe ? ' ' + item.classe : ''}">
+                        <span>${escaparHtml(item.rotulo)}</span>
+                        <strong>${escaparHtml(String(item.valor))}</strong>
+                    </div>`).join('');
 
     return `
         <div class="campanha-card" data-id="${escaparHtml(campanha.id)}">
@@ -3834,17 +3859,7 @@ function cartaoCampanha(campanha) {
                 <span>🕒 Enviada em ${escaparHtml(quando)}</span>
             </div>
 
-            <div class="progresso"><span style="width: ${percentual}%"></span></div>
-
-            <div class="campanha-numeros">
-                <span class="selo-local">Webhook</span>
-                <span><strong>${enviados}</strong>/${total} enviados</span>
-                <span class="numero-entregue"><strong>${entregues}</strong> entregues</span>
-                <span class="numero-lido"><strong>${lidos}</strong> lidos</span>
-                <span>${falhas} falha(s)</span>
-                <span>${percentual}%</span>
-            </div>
-            ${numerosWati}
+            <div class="progresso"><span style="width: ${percentualTela}%"></span></div>
 
             <div class="campanha-destino">
                 <span>👤 Direcionar leads para</span>
@@ -3852,6 +3867,15 @@ function cartaoCampanha(campanha) {
             </div>
 
             <div class="campanha-acoes">${botoes.join('')}</div>
+
+            <div class="campanha-estatisticas">
+                <div class="campanha-estatisticas-topo">
+                    <span>Estatísticas da campanha</span>
+                    ${seloOrigem}
+                </div>
+                <div class="campanha-estatisticas-lista">${listaEstatisticas}
+                </div>
+            </div>
         </div>`;
 }
 

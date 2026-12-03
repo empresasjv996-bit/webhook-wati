@@ -4,7 +4,8 @@
  * Garante a organização pedida para a tela Campanhas:
  *   - as campanhas já enviadas ficam separadas por colaborador (quem enviou);
  *   - o select "Analisar envios de" mostra um colaborador por vez;
- *   - o cartão mostra a hora do envio e os números de enviados/entregues/lidos;
+ *   - o cartão mostra a hora do envio e uma lista só de estatísticas da campanha
+ *     (enviados, entregues, lidos, falhas, fila) no pé do cartão;
  *   - o painel de cima resume enviados, entregues, lidos e falhas do filtro.
  *
  * Roda com: node test-campanhas-colaborador.js
@@ -70,7 +71,7 @@ const campanhas = [
     },
     {
         id: 2, nome: 'Reativação', mensagem: 'Oi, tudo bem?', canal: 'texto', status: 'ativa',
-        total: 20, enviados: 5, falhas: 1, entregues: 3, lidos: 1,
+        total: 20, enviados: 5, falhas: 1, entregues: 3, lidos: 1, pendentes: 2,
         criado_por_email: 'bruno@qgcteam.com', criado_por_nome: 'Bruno',
         criado_em: '2026-12-02T09:00:00.000Z'
     },
@@ -137,6 +138,12 @@ vm.runInContext(fs.readFileSync(path.join(raiz, 'app.js'), 'utf8'), contexto, { 
 
 const gruposNaLista = (html) => (String(html).match(/class="campanha-grupo"/g) || []).length;
 
+/* Valor de um item da lista de estatísticas do cartão ("Lidos" -> "7"). */
+const valorEstatistica = (html, rotulo) => {
+    const achado = new RegExp('<span>' + rotulo + '</span>\\s*<strong>([^<]*)</strong>').exec(String(html));
+    return achado ? achado[1] : null;
+};
+
 (async () => {
     /* ---------- 1. Lista completa: agrupada por colaborador ---------- */
     await contexto.carregarCampanhas();
@@ -153,13 +160,35 @@ const gruposNaLista = (html) => (String(html).match(/class="campanha-grupo"/g) |
         'campanha antiga (sem autor) cai no vendedor para não ficar sem dono'
     );
     assert.ok(/🕒 Enviada em \d{2}\/\d{2}/.test(lista.innerHTML), 'cartão mostra a hora do envio');
-    assert.ok(lista.innerHTML.indexOf('5</strong> lidos') >= 0, 'cartão mostra os lidos da campanha');
-    assert.ok(lista.innerHTML.indexOf('8</strong> entregues') >= 0, 'cartão mostra os entregues da campanha');
 
-    /* números oficiais da Wati, ao lado dos do webhook */
-    assert.ok(lista.innerHTML.indexOf('📡 Wati') >= 0, 'cartão mostra os números oficiais da Wati');
-    assert.ok(lista.innerHTML.indexOf('7</strong> lidos') >= 0, 'lidos vieram da Wati');
-    assert.ok(lista.innerHTML.indexOf('9</strong> entregues') >= 0, 'entregues vieram da Wati');
+    /* ---------- 1b. Uma lista só de estatísticas, no pé de cada campanha ---------- */
+    const cartoes = String(lista.innerHTML).split('class="campanha-card"').slice(1);
+    assert.strictEqual(cartoes.length, 3, 'um cartão por campanha');
+    assert.strictEqual(
+        (String(lista.innerHTML).match(/class="campanha-estatisticas"/g) || []).length, 3,
+        'cada cartão tem a sua lista de estatísticas'
+    );
+
+    const cartaoNovembro = cartoes.find((pedaco) => pedaco.indexOf('Promoção Novembro') >= 0) || '';
+    const cartaoReativacao = cartoes.find((pedaco) => pedaco.indexOf('Reativação') >= 0) || '';
+
+    /* com a Wati respondendo, os números oficiais mandam no cartão */
+    assert.strictEqual(valorEstatistica(cartaoNovembro, 'Enviados'), '10/10', 'enviados/total no cartão');
+    assert.strictEqual(valorEstatistica(cartaoNovembro, 'Entregues'), '9', 'entregues vieram da Wati');
+    assert.strictEqual(valorEstatistica(cartaoNovembro, 'Lidos'), '7', 'lidos vieram da Wati');
+    assert.strictEqual(valorEstatistica(cartaoNovembro, 'Falhas'), '0', 'falhas vieram da Wati');
+    assert.ok(cartaoNovembro.indexOf('📡 Wati') >= 0, 'selo diz que os números vieram da Wati');
+
+    /* sem resposta da Wati, a mesma lista cai para os eventos do webhook */
+    assert.strictEqual(valorEstatistica(cartaoReativacao, 'Lidos'), '1', 'sem Wati, valem os lidos do webhook');
+    assert.strictEqual(valorEstatistica(cartaoReativacao, 'Entregues'), '3', 'sem Wati, valem os entregues do webhook');
+    assert.strictEqual(valorEstatistica(cartaoReativacao, 'Na fila'), '2', 'quem está na fila aparece na lista');
+    assert.ok(cartaoReativacao.indexOf('>Webhook<') >= 0, 'selo Webhook quando não há números da Wati');
+
+    /* a lista é única: não sobraram as duas linhas separadas de antes */
+    assert.strictEqual(String(lista.innerHTML).indexOf('campanha-numeros'), -1, 'sem a linha antiga do webhook');
+    assert.strictEqual(/class="campanha-wati"/.test(String(lista.innerHTML)), false, 'sem a linha antiga da Wati');
+
     assert.ok(
         elemento('campanhas-wati-selo').textContent.indexOf('1 campanha(s) com estatística') >= 0,
         'selo diz quantas campanhas a Wati confirmou'
@@ -242,7 +271,8 @@ const gruposNaLista = (html) => (String(html).match(/class="campanha-grupo"/g) |
     assert.ok(/\.resumo-chip\b/.test(css), 'estilo dos indicadores do resumo');
     assert.ok(/\.campanha-grupo\s*\{/.test(css), 'estilo do cabeçalho por colaborador');
     assert.ok(/\.campanha-meta\s*\{/.test(css), 'estilo da linha de autor/hora do envio');
-    assert.ok(/\.campanha-wati\s*\{/.test(css), 'estilo dos números oficiais da Wati');
+    assert.ok(/\.campanha-estatisticas\s*\{/.test(css), 'estilo da lista de estatísticas da campanha');
+    assert.ok(/\.campanha-estatistica\b/.test(css), 'estilo de cada número da lista');
     assert.ok(/\.selo-wati\s*\{/.test(css), 'estilo do selo da Wati');
     assert.ok(/\.filtro-campanhas-linha\s*\{/.test(css), 'estilo da linha com os dois filtros');
 
